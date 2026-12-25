@@ -1,0 +1,78 @@
+import base64
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+from typing import Literal, Protocol
+
+import httpx
+
+Verdict = Literal["yes", "no", "cant_tell"]
+
+
+class WorkerUnavailable(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class WorkerTrack:
+    label: str
+    start_s: float
+    end_s: float
+    crops: list[bytes]
+    image_vec: list[float]
+    boxes: dict[int, tuple[float, float, float, float]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Plan:
+    kind: Literal["examples", "every", "timeline"]
+    camera: str | None = None
+    start: datetime | None = None
+    end: datetime | None = None
+    subject: str | None = None
+    condition: str | None = None
+
+
+class Worker(Protocol):
+    def index(self, video: Path) -> list[WorkerTrack]: ...
+    def embed_text(self, text: str) -> list[float]: ...
+    def parse(self, question: str, today: date, cameras: list[str]) -> Plan: ...
+    def check(self, crops: list[bytes], condition: str) -> Verdict: ...
+
+
+class HttpWorker:
+    def __init__(self, url: str = "http://127.0.0.1:8000", transport: httpx.BaseTransport | None = None):
+        self.client = httpx.Client(base_url=url, timeout=3600, transport=transport)
+
+    def _post(self, path: str, **kwargs):
+        try:
+            response = self.client.post(path, **kwargs)
+            response.raise_for_status()
+            return response.json()
+        except (httpx.HTTPError, ValueError) as error:
+            raise WorkerUnavailable(f"Worker request {path} failed: {error}") from error
+
+    def index(self, video: Path) -> list[WorkerTrack]:
+        with video.open("rb") as handle:
+            rows = self._post("/index", files={"video": (video.name, handle)})
+        return [
+            WorkerTrack(
+                r["label"], r["start_s"], r["end_s"],
+                [base64.b64decode(c) for c in r["crops"]], r["image_vec"],
+                {int(k): tuple(v) for k, v in r.get("boxes", {}).items()},
+            )
+            for r in rows
+        ]
+
+    def embed_text(self, text: str) -> list[float]:
+        return self._post("/embed_text", json={"text": text})["vector"]
+
+    def parse(self, question: str, today: date, cameras: list[str]) -> Plan:
+        row = self._post("/parse", json={"question": question, "today": today.isoformat(), "cameras": cameras})
+        for key in ("start", "end"):
+            row[key] = datetime.fromisoformat(row[key]) if row.get(key) else None
+        return Plan(**row)
+
+    def check(self, crops: list[bytes], condition: str) -> Verdict:
+        encoded = [base64.b64encode(c).decode() for c in crops]
+        return self._post("/check", json={"crops": encoded, "condition": condition})["verdict"]

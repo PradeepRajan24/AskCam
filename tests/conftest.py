@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from vs.store import Store
+from vs.worker_api import WorkerTrack, WorkerUnavailable
 
 
 def make_video(path: Path, seconds: int = 2, pattern: str = "testsrc") -> Path:
@@ -23,3 +24,34 @@ def store(tmp_path):
 @pytest.fixture
 def video_file(tmp_path):
     return make_video(tmp_path / "cam.mp4")
+
+
+class FakeWorker:
+    def __init__(self, tracks=(), plan=None, verdicts=None, vector=(1.0, 0.0), down=False):
+        self.tracks, self.plan, self.verdicts = list(tracks), plan, verdicts or {}
+        self.vector, self.down, self.checked = list(vector), down, []
+
+    def _ping(self):
+        if self.down:
+            raise WorkerUnavailable("pod is not reachable")
+
+    def index(self, video):
+        self._ping()
+        return self.tracks
+
+    def embed_text(self, text):
+        self._ping()
+        return self.vector
+
+    def parse(self, question, today, cameras):
+        self._ping()
+        return self.plan
+
+    def check(self, crops, condition):
+        self._ping()
+        self.checked.append(crops[0])
+        return self.verdicts.get(crops[0], "no")
+
+
+def worker_track(name, label="person", start=0.0, end=1.0, vec=(1.0, 0.0)):
+    return WorkerTrack(label, start, end, [name.encode()], list(vec))
