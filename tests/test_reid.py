@@ -55,3 +55,10 @@ def test_only_the_inspected_weights_file_is_loaded(tmp_path):
     other.write_bytes(b"something else")
     with pytest.raises(ValueError, match="not the expected"):
         load_embedder(other)
+
+
+def test_a_very_strong_person_match_in_the_same_place_is_joined_despite_time():
+    far_apart = [with_person("a", 0, 3, (1, 0)), with_person("b", 20, 24, (1, 0.1))]
+    side_by_side = [with_person("a", 0, 9, (1, 0)), with_person("b", 2, 8, (1, 0.1))]
+    side_by_side[1].boxes.update({s: (14, 10, 10, 20) for s in side_by_side[1].boxes})
+    assert len(join_tracks(far_apart)) == 1 and len(join_tracks(side_by_side)) == 1

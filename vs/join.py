@@ -6,6 +6,7 @@ import numpy as np
 from pod.tracks import _iou
 from vs.store import Track
 
+CERTAIN, CERTAIN_GAP_S = 0.9, 60.0
 MAX_GAP_S, SAME_LOOK, SAME_PLACE, DUPLICATE = 5.0, 0.8, 0.3, 0.6
 SAME_PERSON = 0.7  # person-matching score; on office crops same ~0.89, different ~0.54
 
@@ -22,6 +23,13 @@ def _same(a: Track, b: Track) -> bool:
     if a.label != b.label or not a.boxes or not b.boxes:
         return False
     shared = a.boxes.keys() & b.boxes.keys()
+    scored = a.person_vec is not None and b.person_vec is not None
+    if scored and cosine(a.person_vec, b.person_vec) >= CERTAIN and b.start_s - a.end_s <= CERTAIN_GAP_S:
+        near = shared or (max(a.boxes), min(b.boxes))
+        first = [a.boxes[s] for s in shared] or [a.boxes[near[0]]]
+        second = [b.boxes[s] for s in shared] or [b.boxes[near[1]]]
+        if np.mean([overlap(x, y) for x, y in zip(first, second)]) >= SAME_PLACE:
+            return True
     if shared:  # at the same time: only a duplicate box if they sit on top of each other
         return np.mean([overlap(a.boxes[s], b.boxes[s]) for s in shared]) >= DUPLICATE
     if a.person_vec is not None and b.person_vec is not None:

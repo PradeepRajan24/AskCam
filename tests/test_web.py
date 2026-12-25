@@ -1,5 +1,6 @@
 from datetime import datetime
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -63,3 +64,13 @@ def test_unknown_track_id_is_404(store, url):
 def test_requests_for_another_host_name_are_refused(store):
     app = TestClient(create_app(store, FakeWorker()), base_url="http://evil.example")
     assert app.get("/").status_code == 400
+
+
+def test_find_this_person_says_which_matches_are_weak(store, video_file):
+    worker = FakeWorker([worker_track("a"), worker_track("b"), worker_track("c")])
+    looks = {b"a": (1.0, 0.0), b"b": (0.0, 1.0), b"c": (0.9, 0.1)}
+    app = TestClient(create_app(store, worker, lambda paths: [np.array(looks[p.read_bytes()]) for p in paths]),
+                     base_url="http://127.0.0.1")
+    add(app, video_file)
+    chosen = next(t for t in store.tracks([store.videos()[0].id]) if t.crops[0].read_bytes() == b"a")
+    assert [h["match"] for h in app.get(f"/similar/{chosen.id}").json()["hits"]] == ["likely", "weak"]

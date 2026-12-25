@@ -13,6 +13,7 @@ from vs.reid import WEIGHTS, load_embedder
 from vs.store import Store
 from vs.worker_api import HttpWorker, Worker, WorkerError, WorkerUnavailable
 
+LIKELY = 0.75  # seen on office footage: true matches 0.94+, other people 0.71 and below
 PAGE = Path(__file__).with_name("page.html")
 
 
@@ -74,7 +75,9 @@ def create_app(store: Store, worker: Worker, embed=None) -> FastAPI:
 
     @app.get("/similar/{track_id}")
     async def same(track_id: str):
-        return {"hits": [_hit(h) for h in similar(store, known_track(track_id).id)]}
+        found = similar(store, known_track(track_id).id)
+        return {"hits": [_hit(h) | {"match": "likely" if h.track.person_vec is not None and h.score >= LIKELY else "weak"}
+                         for h in found]}
 
     @app.get("/clips/{track_id}")
     async def clip(track_id: str):

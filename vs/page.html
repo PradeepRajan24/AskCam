@@ -48,14 +48,15 @@ function show(title, hits, note) {
     video.controls = true;
     video.preload = 'none';
     video.src = hit.clip;
-    card.append(video, el('p', `${hit.camera}, ${hit.at.replace('T', ' ')}, ${hit.label}${note}`));
+    const match = hit.match ? ` (${hit.match} match)` : note;
+    card.append(video, el('p', `${hit.camera}, ${hit.at.replace('T', ' ')}, ${hit.label}${match}`));
     if (hit.label === 'person') {
       const button = el('button', 'Find this person');
       button.onclick = async () => {
         const data = await call(`/similar/${hit.track_id}`);
         if (!data) return;
         results.replaceChildren();
-        show('Possible matches', data.hits, ' (possible match)');
+        show('Possible matches', data.hits, '');
         if (!data.hits.length) status.textContent = 'Not found in the indexed footage.';
       };
       card.append(button);
