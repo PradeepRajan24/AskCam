@@ -89,3 +89,14 @@ def _judge(store: Store, worker: Worker, hit: Hit, condition: str) -> Hit:
 
 def _cosine(a: np.ndarray, b: np.ndarray) -> float:
     return float(a @ b / ((np.linalg.norm(a) * np.linalg.norm(b)) or 1.0))
+
+
+def similar(store: Store, track_id: str, limit: int = 10) -> list[Hit]:
+    chosen = store.track(track_id)
+    by_id = {v.id: v for v in store.videos(indexed=True)}
+    hits = [
+        Hit(t, by_id[t.video_id], by_id[t.video_id].started_at + timedelta(seconds=t.start_s),
+            score=_cosine(chosen.image_vec, t.image_vec))
+        for t in store.tracks(list(by_id), chosen.label) if t.id != chosen.id
+    ]
+    return sorted(hits, key=lambda h: -h.score)[:limit]

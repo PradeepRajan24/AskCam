@@ -1,0 +1,83 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Video search</title>
+<style>
+  body { font: 16px system-ui; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+  input, button { font: inherit; padding: .4rem; }
+  form { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; }
+  video { width: 100%; }
+</style>
+<h1>Video search</h1>
+<form id="add">
+  <input name="path" placeholder="/path/to/video.mp4" aria-label="Video file path" required size="36">
+  <input name="camera" placeholder="Camera name" aria-label="Camera name" required>
+  <input name="started_at" type="datetime-local" step="1" aria-label="Recording start" required>
+  <button>Add video</button>
+</form>
+<form id="ask">
+  <input name="question" placeholder="Did anyone walk past my office?" aria-label="Question" required size="60">
+  <button>Ask</button>
+</form>
+<p id="status" role="status"></p>
+<div id="results"></div>
+<script>
+const status = document.getElementById('status'), results = document.getElementById('results');
+
+async function call(url, body) {
+  status.textContent = 'Working...';
+  const response = await fetch(url, body && {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const data = await response.json().catch(() => ({detail: 'Something went wrong. See the terminal.'}));
+  status.textContent = response.ok ? '' : String(data.detail?.[0]?.msg ?? data.detail);
+  return response.ok ? data : null;
+}
+
+function el(tag, text) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  return node;
+}
+
+function show(title, hits, note) {
+  if (!hits.length) return;
+  const grid = el('div');
+  grid.className = 'grid';
+  for (const hit of hits) {
+    const card = el('div'), video = el('video');
+    video.controls = true;
+    video.preload = 'none';
+    video.src = hit.clip;
+    card.append(video, el('p', `${hit.camera}, ${hit.at.replace('T', ' ')}, ${hit.label}${note}`));
+    if (hit.label === 'person') {
+      const button = el('button', 'Find this person');
+      button.onclick = async () => {
+        const data = await call(`/similar/${hit.track_id}`);
+        if (!data) return;
+        results.replaceChildren();
+        show('Possible matches', data.hits, ' (possible match)');
+        if (!data.hits.length) status.textContent = 'Not found in the indexed footage.';
+      };
+      card.append(button);
+    }
+    grid.append(card);
+  }
+  results.append(el('h2', title), grid);
+}
+
+document.getElementById('add').onsubmit = async (event) => {
+  event.preventDefault();
+  const data = await call('/videos', Object.fromEntries(new FormData(event.target)));
+  if (data) status.textContent = `Indexed. ${data.people_and_vehicles} appearances found.`;
+};
+
+document.getElementById('ask').onsubmit = async (event) => {
+  event.preventDefault();
+  results.replaceChildren();
+  const data = await call('/ask', Object.fromEntries(new FormData(event.target)));
+  if (!data) return;
+  results.append(el('p', data.text));
+  show('Matches', data.hits, '');
+  show('Could not be judged', data.unclear, '');
+};
+</script>
