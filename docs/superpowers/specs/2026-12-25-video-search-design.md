@@ -11,6 +11,15 @@ Example questions:
 - "Did anyone not wear a mask in the hospital?" Show the clip.
 - "Show that person in the other videos."
 
+## Research track: our own model
+The owner wants to build a model from existing code with new components mixed in (not trained from scratch). It gets its own design once stage 1 can measure a baseline. Ideas to test, one at a time against that baseline:
+- Combine detectors (for example RF-DETR and SAM 3.1) to miss fewer people.
+- State-space (SSM) layers over time, so tracks survive blocking and long stillness.
+- Mixture of experts by scene type (office, road, factory).
+- A dedicated person-matching head for "find this person".
+
+Models stay behind the `Worker` interface so they can be swapped without touching the app.
+
 ## Product stages
 Like Datadog, the product is more than search (owner's requirement). Each stage is designed and planned on its own, in this order **(order is my call)**:
 1. **Search:** index footage, ask questions, get clips. The goals below.
