@@ -5,6 +5,7 @@ import pytest
 from tests.conftest import FakeWorker, worker_track
 from vs.index import index_video
 from vs.query import ask, rerun
+from vs.worker_api import WorkerTrack
 from vs.worker_api import Plan
 
 TODAY = date(2026, 12, 25)
@@ -116,3 +117,14 @@ def test_answer_says_which_hours_were_searched(store, indexed):
     indexed(people(1))
     plan = Plan("every", start=datetime(2026, 12, 24, 8), end=datetime(2026, 12, 24, 17), condition="x")
     assert "Searched: door 2026-12-24 09:00:00 to 09:00:02." in ask(store, FakeWorker(plan=plan), "q", TODAY).text
+
+
+def test_counts_leave_out_doubtful_sightings_but_still_check_them(store, indexed):
+    box = (10.0, 10.0, 10.0, 20.0)
+    indexed([WorkerTrack("person", 0, 1.9, [b"solid"], [1, 0], {0: box, 1: box}),
+             WorkerTrack("person", 1.5, 1.5, [b"blip"], [0, 1], {1: (70.0, 10.0, 2.0, 5.0)})])
+    worker = FakeWorker(plan=EVERY, verdicts={b"solid": "yes", b"blip": "yes"})
+    answer = ask(store, worker, "q", TODAY)
+    assert answer.checked == 2 and len(answer.hits) == 2
+    assert answer.text.startswith("1 match, plus 1 brief or partial sighting.")
+    assert answer.hits[0].track.crops[0].read_bytes() == b"solid"

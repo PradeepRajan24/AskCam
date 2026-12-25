@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 
 import numpy as np
 
+from vs.join import doubtful
 from vs.store import Store, Track, Video
 from vs.worker_api import LABELS, VEHICLES, Verdict, Worker
 
@@ -54,12 +55,13 @@ def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
         if (plan.start is None or until >= plan.start) and (plan.end is None or at <= plan.end):
             hits.append(Hit(track, video, at))
     hits.sort(key=lambda h: h.at)
+    weak = doubtful([h.track for h in hits])
 
     checked, unclear = 0, []
     if plan.kind == "timeline":
-        counts = Counter(h.track.label for h in hits)
-        summary = ", ".join(f"{n} {label}" for label, n in counts.most_common())
-        text = f"Activity: {summary} appearances." if hits else "Not found in the indexed footage."
+        counts = Counter(h.track.label for h in hits if h.track.id not in weak)
+        summary = ", ".join(f"{n} {label}" for label, n in counts.most_common()) or "0"
+        text = f"Activity: {summary} appearances{_brief(hits, weak)}." if hits else "Not found in the indexed footage."
     else:
         condition = plan.condition or question
         if plan.kind == "examples":
@@ -72,10 +74,12 @@ def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
         checked = len(judged)
         unclear = [h for h in judged if h.verdict == "cant_tell"]
         hits = [h for h in judged if h.verdict == "yes"]
-        matched = len(hits)
+        hits.sort(key=lambda h: h.track.id in weak)  # solid sightings first
+        matched = sum(h.track.id not in weak for h in hits)
+        brief = _brief(hits, weak)
         if plan.kind == "examples":
             hits = hits[:SHOW_TOP]
-        lead = f"{matched} match." if matched else "Not found in the indexed footage."
+        lead = f"{matched} match{brief}." if hits else "Not found in the indexed footage."
         if not checked:
             who = "vehicle" if labels == VEHICLES else labels[0] if len(labels) == 1 else "person or vehicle"
             lead = f"No {who} appearances in the footage searched."
@@ -87,6 +91,11 @@ def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
     if waiting:
         text += f" Not indexed yet: {', '.join(waiting)}."
     return Answer(text, hits, checked, unclear, query_id)
+
+
+def _brief(hits: list[Hit], weak: set[str]) -> str:
+    count = sum(h.track.id in weak for h in hits)
+    return f", plus {count} brief or partial sighting{'s' if count > 1 else ''}" if count else ""
 
 
 def _searched(videos: list[Video], start: datetime | None, end: datetime | None) -> str:

@@ -45,3 +45,28 @@ def join_tracks(tracks: list[Track]) -> list[Track]:
         else:
             joined[match] = _merge(joined[match], track)
     return joined
+
+
+def _inside(a, b) -> float:
+    """Share of box a that lies within box b."""
+    width = max(0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    height = max(0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    return width * height / (a[2] * a[3])
+
+
+def doubtful(tracks: list[Track]) -> set[str]:
+    """Blips, and part-boxes inside a much longer one. Never dropped: it may be a real person behind another."""
+    found = set()
+    for track in tracks:
+        if not track.boxes:
+            continue
+        if track.end_s - track.start_s < 1:
+            found.add(track.id)
+            continue
+        for host in tracks:
+            shared = track.boxes.keys() & host.boxes.keys()
+            if (host.video_id == track.video_id and len(host.boxes) >= 2 * len(track.boxes) and shared
+                    and np.mean([_inside(track.boxes[s], host.boxes[s]) for s in shared]) >= 0.9):
+                found.add(track.id)
+                break
+    return found

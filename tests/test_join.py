@@ -1,6 +1,6 @@
 import numpy as np
 
-from vs.join import join_tracks
+from vs.join import doubtful, join_tracks
 from vs.store import Track
 
 HERE, THERE = (10, 10, 10, 20), (70, 10, 10, 20)
@@ -27,3 +27,17 @@ def test_different_places_looks_times_or_labels_stay_apart():
                   track("much_later", 30, 40), track("bag", 5, 9, label="car"),
                   track("beside", 1, 3, box=THERE)]:
         assert len(join_tracks([first, other])) == 2, other.id
+
+
+def test_blips_and_boxes_inside_a_longer_one_are_doubtful_but_kept():
+    main = track("main", 0, 20, box=(10, 10, 20, 40))
+    inside = track("inside", 4, 6, box=(12, 12, 8, 10))
+    blip = track("blip", 8, 8, box=THERE)
+    passer = track("passer", 2, 6, box=THERE)
+    assert doubtful([main, inside, blip, passer]) == {"inside", "blip"}
+
+
+def test_two_long_overlapping_people_are_both_counted():
+    front = track("front", 0, 20, box=(10, 10, 20, 40))
+    behind = track("behind", 0, 18, box=(12, 12, 8, 10))
+    assert doubtful([front, behind]) == set()
