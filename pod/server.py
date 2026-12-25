@@ -20,19 +20,23 @@ THRESHOLD = 0.35  # with zoomed tiles; 0.2 boxed bags and doubles, 0.5 missed fa
 KEEP = {"person", "bicycle", "car", "motorcycle", "bus", "truck"}
 
 PARSE_PROMPT = """Turn a question about security camera footage into one JSON object with these keys:
-kind: "every" if the answer must cover all people ("did anyone ...", "who did not ..."), "timeline" for
-  "what happened", otherwise "examples".
+kind: "every" if the answer must cover all people ("who ...", "how many ...", "did anyone ..."),
+  "timeline" for "what happened", otherwise "examples" ("show me a ...").
 camera: one of [{cameras}] only if the question names it, else null.
 start, end: null unless the question names a date or time. end is inclusive; a whole day runs from
   T00:00:00 to T23:59:59. No timezone. Today is {today} ({weekday}); use it only to resolve words like
   "yesterday" or "Thursday".
 subject: person, bicycle, car, motorcycle, bus, truck or vehicle; null for timeline.
-condition: a positive statement about the subject, never containing "not"; null only for timeline.
+condition: what to look for on one subject, as a positive statement that can be judged from a picture,
+  never containing "not". Name the body part or item and spell out vague words ("top" means shirt, t-shirt,
+  hoodie or jacket). null only for timeline.
 negate: true if a match is where the condition is false, else false.
 
 Examples:
 Question: Did anyone not wear a helmet?
 {{"kind": "every", "camera": null, "start": null, "end": null, "subject": "person", "condition": "is wearing a helmet", "negate": true}}
+Question: How many people were wearing white?
+{{"kind": "every", "camera": null, "start": null, "end": null, "subject": "person", "condition": "has a white upper-body garment (shirt, t-shirt, hoodie or jacket)", "negate": false}}
 Question: Show me a red car
 {{"kind": "examples", "camera": null, "start": null, "end": null, "subject": "car", "condition": "is red", "negate": false}}
 Question: What happened on 3 March 2025?
@@ -41,7 +45,8 @@ Question: What happened on 3 March 2025?
 Question: {question}
 Reply with the JSON only."""
 
-CHECK_PROMPT = """These pictures show one subject from a security camera. Is this true: the subject {condition}?
+CHECK_PROMPT = """These pictures show one subject from a security camera. Judge only the main subject in the
+middle of each picture, not other people, furniture or the background. Is this true: the subject {condition}?
 Reply with exactly one word: yes, no, or unsure. Say unsure if the pictures do not let you see it clearly."""
 
 

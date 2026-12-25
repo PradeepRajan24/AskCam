@@ -128,3 +128,20 @@ def test_counts_leave_out_doubtful_sightings_but_still_check_them(store, indexed
     assert answer.checked == 2 and len(answer.hits) == 2
     assert answer.text.startswith("1 match, plus 1 brief or partial sighting.")
     assert answer.hits[0].track.crops[0].read_bytes() == b"solid"
+
+
+@pytest.mark.parametrize("question", [
+    "Who was wearing white?", "How many people wore white?", "Was anyone wearing white?",
+    "Did anybody carry a box?", "Show how many carried a box",
+])
+def test_who_and_how_many_questions_check_everyone_even_if_the_parser_wants_examples(store, indexed, question):
+    worker = FakeWorker(plan=EXAMPLES)
+    answer = ask(store, worker, question, TODAY)
+    assert answer.checked == len(store.tracks([indexed]))
+    assert "detector missed" in answer.text
+
+
+@pytest.mark.parametrize("question", ["Show me someone carrying a box", "Find a person who is carrying a box"])
+def test_show_me_questions_still_return_examples(store, indexed, question):
+    answer = ask(store, FakeWorker(plan=EXAMPLES), question, TODAY)
+    assert "detector missed" not in answer.text

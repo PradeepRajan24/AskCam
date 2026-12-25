@@ -1,5 +1,6 @@
+import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
 import numpy as np
@@ -9,6 +10,8 @@ from vs.store import Store, Track, Video
 from vs.worker_api import LABELS, VEHICLES, Verdict, Worker
 
 CHECK_TOP, SHOW_TOP = 20, 5
+# these need everyone checked; the parser sometimes treats them as "show me a few"
+EVERYONE = re.compile(r"\b(how many|any ?one|any ?body|every ?one|no ?body|no one)\b|^\s*who\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -31,6 +34,8 @@ class Answer:
 
 def ask(store: Store, worker: Worker, question: str, today: date) -> Answer:
     plan = worker.parse(question, today, sorted({v.camera for v in store.videos()}))
+    if plan.kind == "examples" and EVERYONE.search(question):
+        plan = replace(plan, kind="every")
     query_id = store.save_query(question, plan)
     return rerun(store, worker, query_id)
 
