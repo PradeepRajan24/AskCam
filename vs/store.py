@@ -1,13 +1,15 @@
 import hashlib
 import json
 import sqlite3
-from dataclasses import dataclass, field
+import uuid
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 
 from vs.media import probe
+from vs.worker_api import Plan, Verdict
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS videos(
@@ -17,6 +19,9 @@ CREATE TABLE IF NOT EXISTS tracks(
   id TEXT PRIMARY KEY, video_id TEXT NOT NULL REFERENCES videos(id), label TEXT NOT NULL,
   start_s REAL NOT NULL, end_s REAL NOT NULL, crops TEXT NOT NULL, image_vec BLOB NOT NULL,
   boxes TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, question TEXT NOT NULL, plan TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS checks(
+  track_id TEXT NOT NULL, condition TEXT NOT NULL, verdict TEXT NOT NULL, PRIMARY KEY(track_id, condition));
 """
 
 
@@ -81,6 +86,8 @@ class Store:
 
     def save_tracks(self, video_id: str, tracks: list[Track]) -> None:
         with self.db:
+            self.db.execute(
+                "DELETE FROM checks WHERE track_id IN (SELECT id FROM tracks WHERE video_id = ?)", (video_id,))
             self.db.execute("DELETE FROM tracks WHERE video_id = ?", (video_id,))
             self.db.executemany(
                 "INSERT INTO tracks VALUES(?,?,?,?,?,?,?,?)",
@@ -103,6 +110,31 @@ class Store:
     def track(self, track_id: str) -> Track | None:
         row = self.db.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
         return self._track(row) if row else None
+
+    def save_query(self, question: str, plan: Plan) -> str:
+        query_id = uuid.uuid4().hex
+        values = asdict(plan)
+        for key in ("start", "end"):
+            values[key] = values[key].isoformat() if values[key] else None
+        with self.db:
+            self.db.execute("INSERT INTO queries VALUES(?,?,?)", (query_id, question, json.dumps(values)))
+        return query_id
+
+    def query(self, query_id: str) -> tuple[str, Plan]:
+        question, raw = self.db.execute("SELECT question, plan FROM queries WHERE id = ?", (query_id,)).fetchone()
+        values = json.loads(raw)
+        for key in ("start", "end"):
+            values[key] = datetime.fromisoformat(values[key]) if values[key] else None
+        return question, Plan(**values)
+
+    def verdict(self, track_id: str, condition: str) -> Verdict | None:
+        row = self.db.execute(
+            "SELECT verdict FROM checks WHERE track_id = ? AND condition = ?", (track_id, condition)).fetchone()
+        return row[0] if row else None
+
+    def save_verdict(self, track_id: str, condition: str, verdict: Verdict) -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO checks VALUES(?,?,?)", (track_id, condition, verdict))
 
     def _track(self, row) -> Track:
         return Track(

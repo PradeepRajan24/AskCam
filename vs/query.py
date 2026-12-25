@@ -1,0 +1,91 @@
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+import numpy as np
+
+from vs.store import Store, Track, Video
+from vs.worker_api import Plan, Verdict, Worker
+
+CHECK_TOP, SHOW_TOP = 20, 5
+
+
+@dataclass(frozen=True)
+class Hit:
+    track: Track
+    video: Video
+    at: datetime
+    verdict: Verdict | None = None
+    score: float = 0.0
+
+
+@dataclass(frozen=True)
+class Answer:
+    text: str
+    hits: list[Hit] = field(default_factory=list)
+    checked: int = 0
+    unclear: list[Hit] = field(default_factory=list)
+    query_id: str = ""
+
+
+def ask(store: Store, worker: Worker, question: str, today: date) -> Answer:
+    plan = worker.parse(question, today, sorted({v.camera for v in store.videos()}))
+    query_id = store.save_query(question, plan)
+    return rerun(store, worker, query_id)
+
+
+def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
+    question, plan = store.query(query_id)
+    videos = store.videos(plan.camera, plan.start, plan.end)
+    if not videos:
+        return Answer("No footage for that time or camera.", query_id=query_id)
+    by_id = {v.id: v for v in videos if v.indexed}
+    hits = []
+    for track in store.tracks(list(by_id), plan.subject):
+        video = by_id[track.video_id]
+        at = video.started_at + timedelta(seconds=track.start_s)
+        until = video.started_at + timedelta(seconds=track.end_s)
+        if (plan.start is None or until >= plan.start) and (plan.end is None or at <= plan.end):
+            hits.append(Hit(track, video, at))
+    hits.sort(key=lambda h: h.at)
+
+    checked, unclear = 0, []
+    if plan.kind == "timeline":
+        counts = Counter(h.track.label for h in hits)
+        summary = ", ".join(f"{n} {label}" for label, n in counts.most_common())
+        text = f"Activity: {summary} appearances." if hits else "Not found in the indexed footage."
+    else:
+        condition = plan.condition or question
+        if plan.kind == "examples":
+            query = np.asarray(worker.embed_text(f"{plan.subject or ''} {condition}".strip()))
+            hits = sorted(
+                (Hit(h.track, h.video, h.at, score=_cosine(query, h.track.image_vec)) for h in hits),
+                key=lambda h: -h.score,
+            )[:CHECK_TOP]
+        judged = [_judge(store, worker, h, condition) for h in hits]
+        checked = len(judged)
+        unclear = [h for h in judged if h.verdict == "cant_tell"]
+        hits = [h for h in judged if h.verdict == "yes"]
+        matched = len(hits)
+        if plan.kind == "examples":
+            hits = hits[:SHOW_TOP]
+        lead = f"{matched} match." if matched else "Not found in the indexed footage."
+        text = f"{lead} Checked {checked} appearances; {len(unclear)} could not be judged."
+        if plan.kind == "every":
+            text += " Anyone the detector missed is not counted."
+    waiting = [v.path.name for v in videos if not v.indexed]
+    if waiting:
+        text += f" Not indexed yet: {', '.join(waiting)}."
+    return Answer(text, hits, checked, unclear, query_id)
+
+
+def _judge(store: Store, worker: Worker, hit: Hit, condition: str) -> Hit:
+    verdict = store.verdict(hit.track.id, condition)
+    if verdict is None:
+        verdict = worker.check([c.read_bytes() for c in hit.track.crops], condition)
+        store.save_verdict(hit.track.id, condition, verdict)
+    return Hit(hit.track, hit.video, hit.at, verdict, hit.score)
+
+
+def _cosine(a: np.ndarray, b: np.ndarray) -> float:
+    return float(a @ b / ((np.linalg.norm(a) * np.linalg.norm(b)) or 1.0))

@@ -1,0 +1,97 @@
+from datetime import date, datetime
+
+import pytest
+
+from tests.conftest import FakeWorker, worker_track
+from vs.index import index_video
+from vs.query import ask, rerun
+from vs.worker_api import Plan
+
+TODAY = date(2026, 12, 25)
+EVERY = Plan("every", subject="person", condition="is not wearing a mask")
+EXAMPLES = Plan("examples", subject="person", condition="is carrying a box")
+
+
+@pytest.fixture
+def indexed(store, video_file):
+    def build(tracks):
+        video = store.add_video(video_file, "door", datetime(2026, 12, 24, 9))
+        index_video(store, FakeWorker(tracks), video.id)
+        return video
+
+    return build
+
+
+def people(count):
+    return [worker_track(f"p{i}", vec=(1.0, i / count)) for i in range(count)]
+
+
+def test_every_question_checks_all_person_tracks_not_only_top_matches(store, indexed):
+    indexed(people(30) + [worker_track("van", label="truck")])
+    answer = ask(store, FakeWorker(plan=EVERY, verdicts={b"p29": "yes"}), "q", TODAY)
+    assert answer.checked == 30
+    assert [h.track.crops[0].read_bytes() for h in answer.hits] == [b"p29"]
+    assert "Checked 30" in answer.text
+
+
+def test_cant_tell_is_listed_separately_and_never_counted_compliant(store, indexed):
+    indexed(people(2))
+    answer = ask(store, FakeWorker(plan=EVERY, verdicts={b"p0": "cant_tell"}), "q", TODAY)
+    assert answer.hits == [] and len(answer.unclear) == 1
+    assert "1 could not be judged" in answer.text
+
+
+def test_saved_verdicts_are_not_checked_again(store, indexed):
+    indexed(people(3))
+    ask(store, FakeWorker(plan=EVERY), "q", TODAY)
+    second = FakeWorker(plan=EVERY)
+    assert ask(store, second, "q", TODAY).checked == 3
+    assert second.checked == []
+
+
+def test_reindexing_forgets_old_verdicts(store, indexed):
+    indexed(people(1))
+    ask(store, FakeWorker(plan=EVERY, verdicts={b"p0": "yes"}), "q", TODAY)
+    indexed([worker_track("new")])
+    assert ask(store, FakeWorker(plan=EVERY), "q", TODAY).hits == []
+
+
+@pytest.mark.parametrize("plan", [
+    Plan("every", camera="yard", condition="x"),
+    Plan("every", start=datetime(2026, 12, 20), end=datetime(2026, 12, 20, 23), condition="x"),
+], ids=["unknown_camera", "date_without_footage"])
+def test_no_footage_for_that_date_or_camera_says_so(store, indexed, plan):
+    indexed(people(1))
+    assert ask(store, FakeWorker(plan=plan), "q", TODAY).text == "No footage for that time or camera."
+
+
+def test_tracks_outside_the_asked_hours_are_not_checked(store, indexed):
+    indexed([worker_track("early", start=0, end=0.2), worker_track("late", start=1.5, end=1.9)])
+    plan = Plan("every", start=datetime(2026, 12, 24, 9, 0, 1), condition="x")
+    assert ask(store, FakeWorker(plan=plan), "q", TODAY).checked == 1
+
+
+def test_unindexed_footage_is_named(store, video_file):
+    store.add_video(video_file, "door", datetime(2026, 12, 24, 9))
+    answer = ask(store, FakeWorker(plan=EVERY), "q", TODAY)
+    assert "Not indexed yet: cam.mp4" in answer.text
+
+
+def test_no_match_says_not_found(store, indexed):
+    indexed(people(2))
+    assert ask(store, FakeWorker(plan=EXAMPLES), "q", TODAY).text.startswith("Not found in the indexed footage")
+
+
+def test_examples_question_returns_top_five_by_similarity(store, indexed):
+    indexed(people(30))
+    worker = FakeWorker(plan=EXAMPLES, verdicts={f"p{i}".encode(): "yes" for i in range(30)})
+    answer = ask(store, worker, "q", TODAY)
+    assert [h.track.crops[0].read_bytes() for h in answer.hits] == [b"p0", b"p1", b"p2", b"p3", b"p4"]
+    assert len(worker.checked) == 20 and "Checked 20" in answer.text
+
+
+def test_timeline_lists_activity_in_time_order_and_reruns(store, indexed):
+    indexed([worker_track("b", start=1.0, end=1.5), worker_track("a", start=0.0, end=0.5)])
+    answer = ask(store, FakeWorker(plan=Plan("timeline")), "what happened?", TODAY)
+    assert [h.at.second for h in answer.hits] == [0, 1]
+    assert rerun(store, FakeWorker(), answer.query_id).hits[0].track.id == answer.hits[0].track.id
