@@ -11,6 +11,15 @@ Example questions:
 - "Did anyone not wear a mask in the hospital?" Show the clip.
 - "Show that person in the other videos."
 
+## Product stages
+Like Datadog, the product is more than search (owner's requirement). Each stage is designed and planned on its own, in this order **(order is my call)**:
+1. **Search:** index footage, ask questions, get clips. The goals below.
+2. **Monitors and alerts:** a monitor is a saved question or rule; an alert fires when it matches. Runs on each new file first, then on live feeds.
+3. **Dashboards:** counts and trends over time (people, violations, busy areas), each number opening its clips.
+4. **Agents:** started for a custom task, such as a daily safety report or following up an incident, using search, monitors and dashboards as tools.
+
+Stage 1 must therefore keep what it finds as timestamped, queryable records per camera, and make every query something that can be saved and re-run.
+
 ## Goals (first version)
 1. Add recorded video files, each with a camera name and recording start time **(my call)**.
 2. Index them automatically on a RunPod GPU.
