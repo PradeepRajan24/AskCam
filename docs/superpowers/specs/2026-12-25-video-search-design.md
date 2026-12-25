@@ -62,7 +62,7 @@ B was chosen because it keeps questions open without paying a large model for ev
 - GPU spend is shown and approved before each pod is started; no standing budget.
 
 ## Test setting and success
-Office footage first, recorded by the owner or from a public dataset **(my call)**. Success: a hand-written list of about 20 questions with known answers, scored on whether the right clip appears in the top 5, including questions whose answer is "nothing".
+Start with the camera folders already in the project folder (kept out of git): per-camera detection pre-labels, and one 30-second 1920x1080 video (`entrance_side_ch4/demo.mp4`). The other videos are needed before person-following can be tested **(my call)**. Success: a hand-written list of about 20 questions with known answers, scored on whether the right clip appears in the top 5, including questions whose answer is "nothing".
 
 ## Left to the builder
 Language, models, storage, the interface (a local web page is expected), and how the pod is started and stopped.
