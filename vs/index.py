@@ -3,6 +3,7 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
+from vs.join import join_tracks
 from vs.media import split
 from vs.store import Store, Track
 from vs.worker_api import Worker
@@ -37,5 +38,6 @@ def index_video(store: Store, worker: Worker, video_id: str, chunk_s: int = 600)
             f"{video_id[:12]}-{number}", video_id, item.label, item.start_s, item.end_s,
             paths, item.image_vec, item.boxes,
         ))
+    tracks = join_tracks(tracks)
     store.save_tracks(video_id, tracks)
     return len(tracks)
