@@ -135,13 +135,14 @@ def test_counts_leave_out_doubtful_sightings_but_still_check_them(store, indexed
     "Did anybody carry a box?", "Show how many carried a box",
 ])
 def test_who_and_how_many_questions_check_everyone_even_if_the_parser_wants_examples(store, indexed, question):
-    worker = FakeWorker(plan=EXAMPLES)
-    answer = ask(store, worker, question, TODAY)
-    assert answer.checked == len(store.tracks([indexed]))
+    indexed(people(30))
+    answer = ask(store, FakeWorker(plan=EXAMPLES), question, TODAY)
+    assert answer.checked == 30
     assert "detector missed" in answer.text
 
 
 @pytest.mark.parametrize("question", ["Show me someone carrying a box", "Find a person who is carrying a box"])
 def test_show_me_questions_still_return_examples(store, indexed, question):
+    indexed(people(30))
     answer = ask(store, FakeWorker(plan=EXAMPLES), question, TODAY)
-    assert "detector missed" not in answer.text
+    assert answer.checked == 20
