@@ -90,3 +90,13 @@ def test_frame_times_come_from_the_video_itself(video_file):
     times = [at for at, _ in Models.frames(None, video_file)]
     assert times[:3] == pytest.approx([0.0, 0.3, 0.5], abs=0.06)
     assert times[-1] == pytest.approx(1.8, abs=0.15)
+
+
+@pytest.mark.parametrize("reply", [
+    '{"kind": "timeline", "negate": null}',
+    '{"kind": "every", "condition": null, "negate": true}',
+], ids=["null_negate", "negate_without_condition"])
+def test_loose_replies_from_the_model_are_still_usable(reply):
+    models = FakeModels()
+    models.generate = lambda prompt, images=(): reply
+    assert worker(models).parse("q", date(2026, 12, 25), []).negate is False

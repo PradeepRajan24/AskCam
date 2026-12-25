@@ -19,14 +19,25 @@ SAMPLE_FPS = 4
 THRESHOLD = 0.2  # favours finding people over avoiding false boxes
 KEEP = {"person", "bicycle", "car", "motorcycle", "bus", "truck"}
 
-PARSE_PROMPT = """You turn a question about security camera footage into JSON.
-Today is {today} ({weekday}). Cameras: {cameras}.
-Keys: kind ("every" if the answer must cover all people, such as "did anyone not ..."; "timeline" for
-"what happened"; otherwise "examples"), camera (one of the cameras, or null), start and end (ISO datetime
-or null; end is inclusive, so a whole day runs from T00:00:00 to T23:59:59; no timezone), subject
-(one of person, bicycle, car, motorcycle, bus, truck, vehicle, or null), condition (a positive statement
-about the subject such as "is wearing a mask", never containing "not"; null for timeline), negate (true if
-a match is where the condition is false, as in "who was not wearing a mask").
+PARSE_PROMPT = """Turn a question about security camera footage into one JSON object with these keys:
+kind: "every" if the answer must cover all people ("did anyone ...", "who did not ..."), "timeline" for
+  "what happened", otherwise "examples".
+camera: one of [{cameras}] only if the question names it, else null.
+start, end: null unless the question names a date or time. end is inclusive; a whole day runs from
+  T00:00:00 to T23:59:59. No timezone. Today is {today} ({weekday}); use it only to resolve words like
+  "yesterday" or "Thursday".
+subject: person, bicycle, car, motorcycle, bus, truck or vehicle; null for timeline.
+condition: a positive statement about the subject, never containing "not"; null only for timeline.
+negate: true if a match is where the condition is false, else false.
+
+Examples:
+Question: Did anyone not wear a helmet?
+{{"kind": "every", "camera": null, "start": null, "end": null, "subject": "person", "condition": "is wearing a helmet", "negate": true}}
+Question: Show me a red car
+{{"kind": "examples", "camera": null, "start": null, "end": null, "subject": "car", "condition": "is red", "negate": false}}
+Question: What happened on 3 March 2025?
+{{"kind": "timeline", "camera": null, "start": "2025-03-03T00:00:00", "end": "2025-03-03T23:59:59", "subject": null, "condition": null, "negate": false}}
+
 Question: {question}
 Reply with the JSON only."""
 
@@ -41,7 +52,7 @@ class PlanOut(BaseModel):
     end: datetime | None = None
     subject: str | None = None
     condition: str | None = None
-    negate: bool = False
+    negate: bool | None = False
 
     @field_validator("end", mode="before")
     @classmethod
@@ -50,6 +61,7 @@ class PlanOut(BaseModel):
 
     @model_validator(mode="after")
     def local_times(self):
+        self.negate = bool(self.negate and self.condition)
         self.start = self.start and self.start.replace(tzinfo=None)
         self.end = self.end and self.end.replace(tzinfo=None)
         if self.end and self.end == self.start and self.end.time() == time():
@@ -189,6 +201,7 @@ def create_app(models) -> FastAPI:
         try:
             return PlanOut(**json.loads(match.group() if match else ""))
         except (json.JSONDecodeError, TypeError, ValidationError) as error:
+            print(f"unparsed reply: {reply!r}", flush=True)
             raise HTTPException(422, "Could not understand the question") from error
 
     @app.post("/check")
