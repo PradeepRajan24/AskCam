@@ -45,6 +45,7 @@ class Track:
     crops: list[Path]
     image_vec: np.ndarray
     boxes: dict[int, tuple[float, float, float, float]] = field(default_factory=dict)
+    person_vec: np.ndarray | None = None
 
 
 def _video(row) -> Video:
@@ -57,6 +58,8 @@ class Store:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.data_dir / "index.db", check_same_thread=False)
         self.db.executescript(SCHEMA)
+        if "person_vec" not in [row[1] for row in self.db.execute("PRAGMA table_info(tracks)")]:
+            self.db.execute("ALTER TABLE tracks ADD COLUMN person_vec BLOB")
 
     def add_video(self, path: Path, camera: str, started_at: datetime) -> Video:
         path = Path(path).resolve()
@@ -90,11 +93,13 @@ class Store:
                 "DELETE FROM checks WHERE track_id IN (SELECT id FROM tracks WHERE video_id = ?)", (video_id,))
             self.db.execute("DELETE FROM tracks WHERE video_id = ?", (video_id,))
             self.db.executemany(
-                "INSERT INTO tracks VALUES(?,?,?,?,?,?,?,?)",
+                "INSERT INTO tracks VALUES(?,?,?,?,?,?,?,?,?)",
                 [(t.id, t.video_id, t.label, t.start_s, t.end_s,
                   json.dumps([str(c) for c in t.crops]),
                   np.asarray(t.image_vec, dtype=np.float32).tobytes(),
-                  json.dumps(t.boxes)) for t in tracks],
+                  json.dumps(t.boxes),
+                  None if t.person_vec is None else np.asarray(t.person_vec, dtype=np.float32).tobytes())
+                 for t in tracks],
             )
             self.db.execute("UPDATE videos SET indexed = 1 WHERE id = ?", (video_id,))
 
@@ -142,4 +147,5 @@ class Store:
             [Path(c) for c in json.loads(row[5])],
             np.frombuffer(row[6], dtype=np.float32),
             {int(k): tuple(v) for k, v in json.loads(row[7]).items()},
+            None if row[8] is None else np.frombuffer(row[8], dtype=np.float32),
         )

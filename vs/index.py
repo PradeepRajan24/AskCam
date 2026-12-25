@@ -5,12 +5,13 @@ from pathlib import Path
 
 from vs.join import join_tracks
 from vs.media import split
+from vs.reid import add_person_vectors
 from vs.store import Store, Track
 from vs.worker_api import Worker
 
 
 # ponytail: a person crossing a piece boundary becomes two tracks
-def index_video(store: Store, worker: Worker, video_id: str, chunk_s: int = 600) -> int:
+def index_video(store: Store, worker: Worker, video_id: str, chunk_s: int = 600, embed=None) -> int:
     video = store.video(video_id)
     if video.duration_s <= chunk_s:
         found = worker.index(video.path)
@@ -38,6 +39,8 @@ def index_video(store: Store, worker: Worker, video_id: str, chunk_s: int = 600)
             f"{video_id[:12]}-{number}", video_id, item.label, item.start_s, item.end_s,
             paths, item.image_vec, item.boxes,
         ))
+    if embed:
+        tracks = add_person_vectors(tracks, embed)
     tracks = join_tracks(tracks)
     store.save_tracks(video_id, tracks)
     return len(tracks)

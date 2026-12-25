@@ -2,7 +2,15 @@
 name = "video-search"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
-dependencies = ["fastapi", "uvicorn", "numpy", "httpx", "python-multipart"]
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "numpy",
+    "httpx",
+    "python-multipart",
+    "torch>=2.16.0",
+    "pillow>=13.0.0",
+]
 
 [dependency-groups]
 dev = [

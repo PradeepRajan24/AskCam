@@ -9,6 +9,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from vs.index import index_video
 from vs.media import BadVideo, cut_clip
 from vs.query import Hit, ask, similar
+from vs.reid import WEIGHTS, load_embedder
 from vs.store import Store
 from vs.worker_api import HttpWorker, Worker, WorkerError, WorkerUnavailable
 
@@ -32,7 +33,7 @@ def _hit(hit: Hit) -> dict:
     }
 
 
-def create_app(store: Store, worker: Worker) -> FastAPI:
+def create_app(store: Store, worker: Worker, embed=None) -> FastAPI:
     app = FastAPI()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
@@ -62,7 +63,7 @@ def create_app(store: Store, worker: Worker) -> FastAPI:
         except BadVideo as error:
             raise HTTPException(400, str(error)) from error
         if not video.indexed:
-            index_video(store, worker, video.id)
+            index_video(store, worker, video.id, embed=embed)
         return {"people_and_vehicles": len(store.tracks([video.id]))}
 
     @app.post("/ask")
@@ -87,7 +88,10 @@ def create_app(store: Store, worker: Worker) -> FastAPI:
 def main():
     import uvicorn
 
-    uvicorn.run(create_app(Store(Path("data")), HttpWorker()), host="127.0.0.1", port=8080)
+    embed = load_embedder() if WEIGHTS.exists() else None
+    if embed is None:
+        print(f"No {WEIGHTS}: person matching is off")
+    uvicorn.run(create_app(Store(Path("data")), HttpWorker(), embed), host="127.0.0.1", port=8080)
 
 
 if __name__ == "__main__":

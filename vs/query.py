@@ -126,9 +126,10 @@ def _cosine(a: np.ndarray, b: np.ndarray) -> float:
 def similar(store: Store, track_id: str, limit: int = 10) -> list[Hit]:
     chosen = store.track(track_id)
     by_id = {v.id: v for v in store.videos(indexed=True)}
+    vector = "image_vec" if chosen.person_vec is None else "person_vec"  # never mix the two kinds of score
     hits = [
         Hit(t, by_id[t.video_id], by_id[t.video_id].started_at + timedelta(seconds=t.start_s),
-            score=_cosine(chosen.image_vec, t.image_vec))
-        for t in store.tracks(list(by_id), chosen.label) if t.id != chosen.id
+            score=_cosine(getattr(chosen, vector), getattr(t, vector)))
+        for t in store.tracks(list(by_id), chosen.label) if t.id != chosen.id and getattr(t, vector) is not None
     ]
     return sorted(hits, key=lambda h: -h.score)[:limit]
