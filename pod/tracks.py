@@ -15,7 +15,7 @@ class Detection:
     score: float
 
 
-@dataclass
+@dataclass(eq=False)  # compared by identity: crops are arrays
 class RawTrack:
     label: str
     start_s: float

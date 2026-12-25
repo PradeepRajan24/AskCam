@@ -66,3 +66,10 @@ def test_still_scene_is_detected_again_so_one_miss_does_not_hide_someone():
 
 def test_empty_box_is_ignored():
     assert build_tracks(frames([frame(100)]), Detect([Detection("person", (5, 5, 5, 50), 0.9)])) == []
+
+
+def test_people_of_different_sizes_are_followed_across_frames():
+    small = Detection("person", (100, 500, 140, 600), 0.9)
+    large = Detection("person", (900, 300, 1000, 700), 0.8)
+    detect = Detect([small, large])
+    assert len(build_tracks(frames([frame(100), frame(900), frame(100)]), detect)) == 2
