@@ -88,3 +88,39 @@ def build_tracks(
 def to_verdict(reply: str) -> str:
     word = reply.strip().lower().rstrip(".!")
     return word if word in ("yes", "no") else "cant_tell"
+
+
+TILE = 0.575  # 2x2 tiles with about 15% overlap, so far-away people are seen larger
+
+
+def _duplicate(a, b) -> bool:
+    if a.label != b.label:
+        return False
+    iou = _iou(a.box, b.box)
+    areas = [(d.box[2] - d.box[0]) * (d.box[3] - d.box[1]) for d in (a, b)]
+    both = iou * sum(areas) / (1 + iou)
+    # a much smaller box inside a big one may be another person behind, so sizes must be alike
+    return iou > 0.5 or (both > 0.8 * min(areas) and min(areas) > 0.5 * max(areas))
+
+
+def zoomed(detect: Callable[[np.ndarray], list[Detection]]) -> Callable[[np.ndarray], list[Detection]]:
+    """Run the detector on the whole frame and on four tiles, and merge what they find."""
+    def run(image: np.ndarray) -> list[Detection]:
+        height, width = image.shape[:2]
+        tile_w, tile_h = int(width * TILE), int(height * TILE)
+        found = list(detect(image))
+        extra = []
+        for left in (0, width - tile_w):
+            for top in (0, height - tile_h):
+                for item in detect(image[top:top + tile_h, left:left + tile_w].copy()):
+                    x1, y1, x2, y2 = item.box
+                    cut = (x1 < 6 and left) or (y1 < 6 and top) or (
+                        x2 > tile_w - 6 and left + tile_w < width) or (y2 > tile_h - 6 and top + tile_h < height)
+                    if not cut:  # half a person: the full frame or the next tile has the whole one
+                        extra.append(Detection(item.label, (x1 + left, y1 + top, x2 + left, y2 + top), item.score))
+        for item in sorted(extra, key=lambda d: -d.score):
+            if not any(_duplicate(item, other) for other in found):
+                found.append(item)
+        return found
+
+    return run

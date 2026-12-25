@@ -19,7 +19,8 @@ class FakeModels:
         return [(0.0, np.zeros((100, 100, 3), dtype=np.uint8))]
 
     def detect(self, image):
-        return [Detection("person", (10, 10, 50, 90), 0.9)]
+        # one person, seen on the whole frame only (the zoomed tiles are smaller)
+        return [Detection("person", (10, 10, 50, 90), 0.9)] if image.shape[0] == 100 else []
 
     def jpeg(self, image):
         return b"jpg"

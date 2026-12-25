@@ -13,10 +13,10 @@ import numpy as np
 from fastapi import FastAPI, Form, HTTPException, UploadFile
 from pydantic import BaseModel, ValidationError, field_validator, model_validator
 
-from pod.tracks import Detection, build_tracks, to_verdict
+from pod.tracks import Detection, build_tracks, to_verdict, zoomed
 
 SAMPLE_FPS = 4
-THRESHOLD = 0.2  # favours finding people over avoiding false boxes
+THRESHOLD = 0.35  # with zoomed tiles; 0.2 boxed bags and doubles, 0.5 missed far people
 KEEP = {"person", "bicycle", "car", "motorcycle", "bus", "truck"}
 
 PARSE_PROMPT = """Turn a question about security camera footage into one JSON object with these keys:
@@ -176,7 +176,7 @@ def create_app(models) -> FastAPI:
                     reached[:] = [at]
                     yield at, image
 
-            tracks = build_tracks(frames(), models.detect)
+            tracks = build_tracks(frames(), zoomed(models.detect))
         if not reached or reached[0] < duration_s - 2:
             raise HTTPException(422, "The pod could not decode the whole video. Convert it to H.264 MP4 and retry.")
         return [
