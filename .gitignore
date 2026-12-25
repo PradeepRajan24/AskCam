@@ -1,0 +1,20 @@
+# footage and tool state stay out of git
+/_alignment/
+/3rd_row_overview_ch3/
+/desk_aisle_ch8/
+/entrance_side_ch4/
+/main_conference_ch1/
+/md_cabin_ch5/
+/warehouse_vn_khai_thac1/
+.DS_Store
+.claude-flow/
+.swarm/
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.dav
+*.h264
+*.h265
+*.jpg
+*.png
