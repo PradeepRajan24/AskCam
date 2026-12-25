@@ -61,6 +61,14 @@ B was chosen because it keeps questions open without paying a large model for ev
 - No third-party model APIs: footage goes only to the RunPod pod.
 - GPU spend is shown and approved before each pod is started; no standing budget.
 
+## "Every case" questions
+Questions like "did anyone not wear a mask?" must cover every case, not just examples (decided by the owner).
+- Every person track in the asked time and camera range is checked, not only the top search matches.
+- Each result is **yes**, **no** or **can't tell** (face turned away, too small, blocked). "Can't tell" clips are listed, never counted as compliant.
+- The answer states how many people were checked. A check is saved so the same question is not paid for twice.
+- Limit: a person the detector never picked up cannot be checked. Detection therefore favours finding people over avoiding false boxes, and the miss rate is measured against hand labels and stated.
+- This replaces "top candidates only" in step 3 of the shape above for these questions.
+
 ## Test setting and success
 Start with the camera folders already in the project folder (kept out of git): per-camera detection pre-labels, and one 30-second 1920x1080 video (`entrance_side_ch4/demo.mp4`). The other videos are needed before person-following can be tested **(my call)**. Success: a hand-written list of about 20 questions with known answers, scored on whether the right clip appears in the top 5, including questions whose answer is "nothing".
 
