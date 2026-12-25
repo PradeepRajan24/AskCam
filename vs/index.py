@@ -3,6 +3,8 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
+
 from vs.join import join_tracks
 from vs.media import split
 from vs.reid import add_person_vectors
@@ -37,7 +39,7 @@ def index_video(store: Store, worker: Worker, video_id: str, chunk_s: int = 600,
             paths.append(path)
         tracks.append(Track(
             f"{video_id[:12]}-{number}", video_id, item.label, item.start_s, item.end_s,
-            paths, item.image_vec, item.boxes,
+            paths, np.asarray(item.image_vec, dtype=np.float32), item.boxes,
         ))
     if embed:
         tracks = add_person_vectors(tracks, embed)

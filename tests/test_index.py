@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 
 import httpx
@@ -57,3 +58,11 @@ def test_reindexing_drops_old_clips(store, video_file):
     stale.write_bytes(b"old")
     index_video(store, FakeWorker([worker_track("a")]), video.id)
     assert not stale.exists()
+
+
+def test_freshly_indexed_sightings_of_one_person_are_joined(store, video_file):
+    video = store.add_video(video_file, "door", AT)
+    box = {0: (10.0, 10.0, 10.0, 20.0)}
+    pieces = [replace(worker_track("a", start=0, end=0.5), boxes=box),
+              replace(worker_track("b", start=1, end=1.5), boxes={1: box[0]})]
+    assert index_video(store, FakeWorker(pieces), video.id) == 1
