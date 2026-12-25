@@ -5,13 +5,13 @@ import json
 import re
 import shutil
 import tempfile
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, UploadFile
-from pydantic import BaseModel, ValidationError
+from fastapi import FastAPI, Form, HTTPException, UploadFile
+from pydantic import BaseModel, ValidationError, field_validator, model_validator
 
 from pod.tracks import Detection, build_tracks, to_verdict
 
@@ -23,8 +23,10 @@ PARSE_PROMPT = """You turn a question about security camera footage into JSON.
 Today is {today} ({weekday}). Cameras: {cameras}.
 Keys: kind ("every" if the answer must cover all people, such as "did anyone not ..."; "timeline" for
 "what happened"; otherwise "examples"), camera (one of the cameras, or null), start and end (ISO datetime
-or null), subject ("person" or a vehicle type, or null), condition (what to look for, phrased as a
-statement that is true of a match, such as "is not wearing a mask", or null for timeline).
+or null; end is inclusive, so a whole day runs from T00:00:00 to T23:59:59; no timezone), subject
+(one of person, bicycle, car, motorcycle, bus, truck, vehicle, or null), condition (a positive statement
+about the subject such as "is wearing a mask", never containing "not"; null for timeline), negate (true if
+a match is where the condition is false, as in "who was not wearing a mask").
 Question: {question}
 Reply with the JSON only."""
 
@@ -39,6 +41,20 @@ class PlanOut(BaseModel):
     end: datetime | None = None
     subject: str | None = None
     condition: str | None = None
+    negate: bool = False
+
+    @field_validator("end", mode="before")
+    @classmethod
+    def whole_day(cls, value):
+        return f"{value}T23:59:59" if isinstance(value, str) and len(value) == 10 else value
+
+    @model_validator(mode="after")
+    def local_times(self):
+        self.start = self.start and self.start.replace(tzinfo=None)
+        self.end = self.end and self.end.replace(tzinfo=None)
+        if self.end and self.end == self.start and self.end.time() == time():
+            self.end = self.end.replace(hour=23, minute=59, second=59)
+        return self
 
 
 class TextIn(BaseModel):
@@ -76,13 +92,11 @@ class Models:
         import cv2
 
         video = cv2.VideoCapture(str(path))
-        fps = video.get(cv2.CAP_PROP_FPS) or SAMPLE_FPS
-        number, wanted = 0, 0.0
+        wanted = 0.0
         while video.grab():
-            at = number / fps
-            number += 1
+            at = video.get(cv2.CAP_PROP_POS_MSEC) / 1000  # real timestamps; frame count / fps drifts
             if at >= wanted:
-                wanted += 1 / SAMPLE_FPS
+                wanted = max(wanted + 1 / SAMPLE_FPS, at)
                 ok, image = video.retrieve()
                 if ok:
                     yield at, cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
@@ -138,12 +152,21 @@ def create_app(models) -> FastAPI:
     app = FastAPI()
 
     @app.post("/index")
-    def index(video: UploadFile):
+    def index(video: UploadFile, duration_s: float = Form()):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / f"upload{Path(video.filename or '').suffix}"
             with path.open("wb") as handle:
                 shutil.copyfileobj(video.file, handle)
-            tracks = build_tracks(models.frames(path), models.detect)
+            reached = []
+
+            def frames():
+                for at, image in models.frames(path):
+                    reached[:] = [at]
+                    yield at, image
+
+            tracks = build_tracks(frames(), models.detect)
+        if not reached or reached[0] < duration_s - 2:
+            raise HTTPException(422, "The pod could not decode the whole video. Convert it to H.264 MP4 and retry.")
         return [
             {
                 "label": t.label, "start_s": t.start_s, "end_s": t.end_s, "boxes": t.boxes,

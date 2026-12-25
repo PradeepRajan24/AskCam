@@ -95,3 +95,24 @@ def test_timeline_lists_activity_in_time_order_and_reruns(store, indexed):
     answer = ask(store, FakeWorker(plan=Plan("timeline")), "what happened?", TODAY)
     assert [h.at.second for h in answer.hits] == [0, 1]
     assert rerun(store, FakeWorker(), answer.query_id).hits[0].track.id == answer.hits[0].track.id
+
+
+@pytest.mark.parametrize("subject", [None, "people", "worker"], ids=["missing", "plural", "unknown"])
+def test_every_case_checks_people_whatever_the_parser_calls_them(store, indexed, subject):
+    indexed(people(2) + [worker_track("car", label="car")])
+    plan = Plan("every", subject=subject, condition="is wearing a mask", negate=True)
+    worker = FakeWorker(plan=plan, verdicts={b"p0": "yes", b"p1": "no"})
+    answer = ask(store, worker, "q", TODAY)
+    assert answer.checked == 2 and b"car" not in worker.checked
+    assert [h.track.crops[0].read_bytes() for h in answer.hits] == [b"p1"]
+
+
+def test_nothing_to_check_is_not_reported_as_not_found(store, indexed):
+    indexed([worker_track("car", label="car")])
+    assert ask(store, FakeWorker(plan=EVERY), "q", TODAY).text.startswith("No person appearances")
+
+
+def test_answer_says_which_hours_were_searched(store, indexed):
+    indexed(people(1))
+    plan = Plan("every", start=datetime(2026, 12, 24, 8), end=datetime(2026, 12, 24, 17), condition="x")
+    assert "Searched: door 2026-12-24 09:00:00 to 09:00:02." in ask(store, FakeWorker(plan=plan), "q", TODAY).text

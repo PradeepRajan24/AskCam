@@ -2,11 +2,12 @@ from datetime import date, datetime
 
 import httpx
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
-from pod.server import create_app
+from pod.server import Models, create_app
 from pod.tracks import Detection
-from vs.worker_api import HttpWorker
+from vs.worker_api import HttpWorker, WorkerError
 
 
 class FakeModels:
@@ -57,3 +58,35 @@ def test_app_and_pod_agree_on_every_call_and_the_upload_is_deleted(video_file):
     plan = pod.parse("any unmasked?", date(2026, 12, 25), ["door"])
     assert (plan.kind, plan.start, plan.condition) == ("every", datetime(2026, 12, 24), "has no mask")
     assert pod.check([b"jpg"], "has no mask") == "cant_tell"
+
+
+@pytest.mark.parametrize("start,end,expected_end", [
+    ("2026-12-24", "2026-12-24", datetime(2026, 12, 24, 23, 59, 59)),
+    ("2026-12-24T00:00:00Z", "2026-12-24T00:00:00Z", datetime(2026, 12, 24, 23, 59, 59)),
+    ("2026-12-24T09:00:00+05:30", "2026-12-24T10:00:00+05:30", datetime(2026, 12, 24, 10)),
+], ids=["bare_date", "midnight_to_midnight", "with_offset"])
+def test_dates_from_the_model_become_a_usable_local_range(start, end, expected_end):
+    models = FakeModels()
+    models.generate = lambda prompt, images=(): f'{{"kind": "timeline", "start": "{start}", "end": "{end}"}}'
+    plan = worker(models).parse("q", date(2026, 12, 25), [])
+    assert plan.start.tzinfo is None and plan.end == expected_end
+
+
+def test_question_the_model_cannot_parse_is_not_reported_as_pod_down():
+    models = FakeModels()
+    models.generate = lambda prompt, images=(): "no idea"
+    with pytest.raises(WorkerError, match="Could not understand"):
+        worker(models).parse("q", date(2026, 12, 25), [])
+
+
+def test_video_the_pod_cannot_fully_decode_is_an_error(video_file):
+    models = FakeModels()
+    models.frames = lambda path: []
+    with pytest.raises(WorkerError, match="decode"):
+        worker(models).index(video_file)
+
+
+def test_frame_times_come_from_the_video_itself(video_file):
+    times = [at for at, _ in Models.frames(None, video_file)]
+    assert times[:3] == pytest.approx([0.0, 0.3, 0.5], abs=0.06)
+    assert times[-1] == pytest.approx(1.8, abs=0.15)

@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 import numpy as np
 
 from vs.store import Store, Track, Video
-from vs.worker_api import Plan, Verdict, Worker
+from vs.worker_api import LABELS, VEHICLES, Verdict, Worker
 
 CHECK_TOP, SHOW_TOP = 20, 5
 
@@ -41,7 +41,13 @@ def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
         return Answer("No footage for that time or camera.", query_id=query_id)
     by_id = {v.id: v for v in videos if v.indexed}
     hits = []
-    for track in store.tracks(list(by_id), plan.subject):
+    if plan.subject == "vehicle":
+        labels = VEHICLES
+    elif plan.subject in LABELS:
+        labels = (plan.subject,)
+    else:  # an "every" question must never skip people or judge cars because of the parser's wording
+        labels = ("person",) if plan.kind == "every" else LABELS
+    for track in (t for t in store.tracks(list(by_id)) if t.label in labels):
         video = by_id[track.video_id]
         at = video.started_at + timedelta(seconds=track.start_s)
         until = video.started_at + timedelta(seconds=track.end_s)
@@ -57,12 +63,12 @@ def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
     else:
         condition = plan.condition or question
         if plan.kind == "examples":
-            query = np.asarray(worker.embed_text(f"{plan.subject or ''} {condition}".strip()))
+            query = np.asarray(worker.embed_text(f"{plan.subject or ''} {'not ' if plan.negate else ''}{condition}".strip()))
             hits = sorted(
                 (Hit(h.track, h.video, h.at, score=_cosine(query, h.track.image_vec)) for h in hits),
                 key=lambda h: -h.score,
             )[:CHECK_TOP]
-        judged = [_judge(store, worker, h, condition) for h in hits]
+        judged = [_judge(store, worker, h, condition, plan.negate) for h in hits]
         checked = len(judged)
         unclear = [h for h in judged if h.verdict == "cant_tell"]
         hits = [h for h in judged if h.verdict == "yes"]
@@ -70,20 +76,37 @@ def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
         if plan.kind == "examples":
             hits = hits[:SHOW_TOP]
         lead = f"{matched} match." if matched else "Not found in the indexed footage."
+        if not checked:
+            who = "vehicle" if labels == VEHICLES else labels[0] if len(labels) == 1 else "person or vehicle"
+            lead = f"No {who} appearances in the footage searched."
         text = f"{lead} Checked {checked} appearances; {len(unclear)} could not be judged."
         if plan.kind == "every":
             text += " Anyone the detector missed is not counted."
+    text += _searched([v for v in videos if v.indexed], plan.start, plan.end)
     waiting = [v.path.name for v in videos if not v.indexed]
     if waiting:
         text += f" Not indexed yet: {', '.join(waiting)}."
     return Answer(text, hits, checked, unclear, query_id)
 
 
-def _judge(store: Store, worker: Worker, hit: Hit, condition: str) -> Hit:
+def _searched(videos: list[Video], start: datetime | None, end: datetime | None) -> str:
+    spans = []
+    for video in videos:
+        first = video.started_at
+        last = first + timedelta(seconds=video.duration_s)
+        first, last = max(first, start or first), min(last, end or last)
+        spans.append(f"{video.camera} {first:%Y-%m-%d %H:%M:%S} to {last:%H:%M:%S}")
+    more = f" and {len(spans) - 3} more" if len(spans) > 3 else ""
+    return f" Searched: {', '.join(spans[:3])}{more}." if spans else ""
+
+
+def _judge(store: Store, worker: Worker, hit: Hit, condition: str, negate: bool) -> Hit:
     verdict = store.verdict(hit.track.id, condition)
     if verdict is None:
         verdict = worker.check([c.read_bytes() for c in hit.track.crops], condition)
         store.save_verdict(hit.track.id, condition, verdict)
+    if negate:
+        verdict = {"yes": "no", "no": "yes"}.get(verdict, "cant_tell")
     return Hit(hit.track, hit.video, hit.at, verdict, hit.score)
 
 

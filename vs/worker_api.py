@@ -6,11 +6,19 @@ from typing import Literal, Protocol
 
 import httpx
 
+from vs.media import probe
+
 Verdict = Literal["yes", "no", "cant_tell"]
+VEHICLES = ("bicycle", "car", "motorcycle", "bus", "truck")
+LABELS = ("person", *VEHICLES)
 
 
 class WorkerUnavailable(Exception):
-    pass
+    """The pod or tunnel is not reachable."""
+
+
+class WorkerError(Exception):
+    """The pod answered, but could not do what was asked."""
 
 
 @dataclass(frozen=True)
@@ -31,6 +39,7 @@ class Plan:
     end: datetime | None = None
     subject: str | None = None
     condition: str | None = None
+    negate: bool = False  # the match is where the condition is false ("not wearing a mask")
 
 
 class Worker(Protocol):
@@ -49,12 +58,19 @@ class HttpWorker:
             response = self.client.post(path, **kwargs)
             response.raise_for_status()
             return response.json()
+        except httpx.HTTPStatusError as error:
+            try:
+                detail = error.response.json()["detail"]
+            except (ValueError, KeyError, TypeError):
+                detail = f"The model service failed on {path} ({error.response.status_code}). See the pod log."
+            raise WorkerError(str(detail)) from error
         except (httpx.HTTPError, ValueError) as error:
             raise WorkerUnavailable(f"Worker request {path} failed: {error}") from error
 
     def index(self, video: Path) -> list[WorkerTrack]:
+        duration = probe(video)
         with video.open("rb") as handle:
-            rows = self._post("/index", files={"video": (video.name, handle)})
+            rows = self._post("/index", files={"video": (video.name, handle)}, data={"duration_s": duration})
         return [
             WorkerTrack(
                 r["label"], r["start_s"], r["end_s"],

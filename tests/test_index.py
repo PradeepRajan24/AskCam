@@ -3,7 +3,7 @@ from datetime import datetime
 import httpx
 import pytest
 
-from tests.conftest import FakeWorker, worker_track
+from tests.conftest import FakeWorker, make_video, worker_track
 from vs.index import index_video
 from vs.worker_api import HttpWorker, WorkerUnavailable
 
@@ -41,3 +41,19 @@ def test_unreachable_pod_raises_worker_unavailable(video_file):
     worker = HttpWorker(transport=httpx.MockTransport(refuse))
     with pytest.raises(WorkerUnavailable):
         worker.index(video_file)
+
+
+def test_long_video_is_sent_in_pieces_with_times_kept(store, tmp_path):
+    video = store.add_video(make_video(tmp_path / "long.mp4", seconds=6, keyframe_every=10), "door", AT)
+    worker = FakeWorker([worker_track("a", start=0.5, end=1.0)])
+    assert index_video(store, worker, video.id, chunk_s=2) == 3
+    assert [t.start_s for t in store.tracks([video.id])] == pytest.approx([0.5, 2.5, 4.5], abs=0.2)
+
+
+def test_reindexing_drops_old_clips(store, video_file):
+    video = store.add_video(video_file, "door", AT)
+    stale = store.data_dir / "clips" / f"{video.id[:12]}-0.mp4"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"old")
+    index_video(store, FakeWorker([worker_track("a")]), video.id)
+    assert not stale.exists()

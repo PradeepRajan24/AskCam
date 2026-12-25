@@ -7,10 +7,10 @@ from vs.store import Store
 from vs.worker_api import WorkerTrack, WorkerUnavailable
 
 
-def make_video(path: Path, seconds: int = 2, pattern: str = "testsrc") -> Path:
+def make_video(path: Path, seconds: int = 2, pattern: str = "testsrc", keyframe_every: int = 250) -> Path:
     source = f"{pattern}=duration={seconds}:size=320x240:rate=10"
     subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", str(path)],
+        ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", "-g", str(keyframe_every), str(path)],
         check=True,
     )
     return path

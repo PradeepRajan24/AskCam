@@ -1,11 +1,28 @@
 import shutil
+import tempfile
+from dataclasses import replace
+from pathlib import Path
 
+from vs.media import split
 from vs.store import Store, Track
 from vs.worker_api import Worker
 
 
-def index_video(store: Store, worker: Worker, video_id: str) -> int:
-    found = worker.index(store.video(video_id).path)
+# ponytail: a person crossing a piece boundary becomes two tracks
+def index_video(store: Store, worker: Worker, video_id: str, chunk_s: int = 600) -> int:
+    video = store.video(video_id)
+    if video.duration_s <= chunk_s:
+        found = worker.index(video.path)
+    else:
+        with tempfile.TemporaryDirectory(dir=store.data_dir) as folder:
+            found = [
+                replace(t, start_s=t.start_s + offset, end_s=t.end_s + offset,
+                        boxes={int(second + offset): box for second, box in t.boxes.items()})
+                for offset, piece in split(video.path, chunk_s, Path(folder))
+                for t in worker.index(piece)
+            ]
+    for stale in (store.data_dir / "clips").glob(f"{video_id[:12]}-*"):
+        stale.unlink()
     final = store.data_dir / "crops" / video_id
     shutil.rmtree(final, ignore_errors=True)
     final.mkdir(parents=True)

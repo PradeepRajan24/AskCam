@@ -5,7 +5,10 @@ requires-python = ">=3.12,<3.13"
 dependencies = ["fastapi", "uvicorn", "numpy", "httpx", "python-multipart"]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "opencv-python-headless>=5.1.0.95",
+    "pytest",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

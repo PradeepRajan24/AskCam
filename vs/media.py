@@ -35,3 +35,26 @@ def cut_clip(video, start_s: float, end_s: float, out_dir: Path, name: str) -> P
         )
         part.rename(out)
     return out
+
+
+def split(path: Path, seconds: int, folder: Path) -> list[tuple[float, Path]]:
+    """Cut at keyframes without re-encoding; returns (start offset, piece)."""
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", str(path), "-map", "0:v:0", "-c", "copy", "-f", "segment",
+         "-segment_time", str(seconds), "-reset_timestamps", "1", str(folder / "%05d.mkv")],
+        check=True,
+    )
+    pieces, offset = [], 0.0
+    for piece in sorted(folder.glob("*.mkv")):
+        pieces.append((offset, piece))
+        # the first piece can carry the encoder's start delay, which is not footage
+        offset += probe(piece) - _start_time(piece)
+    return pieces
+
+
+def _start_time(path: Path) -> float:
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, check=True,
+    )
+    return float(result.stdout.strip() or 0)

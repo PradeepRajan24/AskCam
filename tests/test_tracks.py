@@ -31,7 +31,7 @@ def test_still_frames_reuse_detections_so_a_standing_person_stays():
     detect = Detect([person()])
     [track] = build_tracks(frames([frame(100)] * 40), detect)
     assert (track.start_s, track.end_s) == (0.0, 9.75)
-    assert detect.calls == 1
+    assert detect.calls == 2  # once, then the 5 s re-check
 
 
 def test_small_change_in_a_large_frame_is_detected_again():
@@ -56,3 +56,13 @@ def test_track_keeps_at_most_five_crops_and_one_box_per_second():
     assert len(track.crops) == 5
     assert sorted(track.boxes) == list(range(50))
     assert track.boxes[0] == (100 / 1920 * 100, 500 / 1080 * 100, 40 / 1920 * 100, 100 / 1080 * 100)
+
+
+def test_still_scene_is_detected_again_so_one_miss_does_not_hide_someone():
+    detect = Detect([], [person()])
+    [track] = build_tracks(frames([frame(100)] * 40), detect)
+    assert track.start_s == 5.0
+
+
+def test_empty_box_is_ignored():
+    assert build_tracks(frames([frame(100)]), Detect([Detection("person", (5, 5, 5, 50), 0.9)])) == []

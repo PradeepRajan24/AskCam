@@ -4,6 +4,7 @@ from typing import Callable, Iterable
 import numpy as np
 
 BLOCK = 32
+RECHECK_S = 5.0
 MAX_CROPS = 5
 
 
@@ -47,10 +48,12 @@ def build_tracks(
     # ponytail: greedy box overlap, keeps every detection; swap for a real tracker if ids switch too often
     done: list[RawTrack] = []
     live: list[list] = []  # [track, last box, crop stride, samples seen]
-    reference, found = None, []
+    reference, found, detected_at = None, [], 0.0
     for at, image in frames:
-        if reference is None or _changed(reference, image, still_threshold):
-            reference, found = image, detect(image)
+        # also re-run on a still scene, so one missed detection cannot hide someone for the whole still period
+        if reference is None or at - detected_at >= RECHECK_S or _changed(reference, image, still_threshold):
+            reference, detected_at = image, at
+            found = [d for d in detect(image) if d.box[2] > d.box[0] and d.box[3] > d.box[1]]
         height, width = image.shape[:2]
         gone = [entry for entry in live if at - entry[0].end_s > 2.0]
         done += [entry[0] for entry in gone]

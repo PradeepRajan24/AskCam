@@ -10,7 +10,7 @@ from vs.index import index_video
 from vs.media import BadVideo, cut_clip
 from vs.query import Hit, ask, similar
 from vs.store import Store
-from vs.worker_api import HttpWorker, Worker, WorkerUnavailable
+from vs.worker_api import HttpWorker, Worker, WorkerError, WorkerUnavailable
 
 PAGE = Path(__file__).with_name("page.html")
 
@@ -39,6 +39,10 @@ def create_app(store: Store, worker: Worker) -> FastAPI:
     @app.exception_handler(WorkerUnavailable)
     async def unavailable(request, error):
         return JSONResponse({"detail": f"The model service did not answer. Start the pod and tunnel. ({error})"}, 503)
+
+    @app.exception_handler(WorkerError)
+    async def failed(request, error):
+        return JSONResponse({"detail": str(error)}, 502)
 
     def known_track(track_id: str):
         track = store.track(track_id)
