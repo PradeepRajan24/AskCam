@@ -1,5 +1,6 @@
 from datetime import date, datetime
 
+import numpy as np
 import pytest
 
 from tests.conftest import FakeWorker, worker_track
@@ -146,3 +147,11 @@ def test_show_me_questions_still_return_examples(store, indexed, question):
     indexed(people(30))
     answer = ask(store, FakeWorker(plan=EXAMPLES), question, TODAY)
     assert answer.checked == 20
+
+
+def test_answer_says_how_many_different_people_the_matches_look_like(store, video_file):
+    video = store.add_video(video_file, "door", datetime(2026, 12, 24, 9))
+    seen = [worker_track("a", start=0, end=5), worker_track("b", start=60, end=65)]
+    index_video(store, FakeWorker(seen), video.id, embed=lambda crops: np.array([[1.0, 0.0]] * len(crops)))
+    answer = ask(store, FakeWorker(plan=EVERY, verdicts={b"a": "yes", b"b": "yes"}), "q", TODAY)
+    assert "2 match, which look like about 1 different person" in answer.text

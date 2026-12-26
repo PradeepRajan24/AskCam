@@ -104,3 +104,45 @@ def test_loose_replies_from_the_model_are_still_usable(reply):
     models = FakeModels()
     models.generate = lambda prompt, images=(): reply
     assert worker(models).parse("q", date(2026, 12, 25), []).negate is False
+
+
+def test_checking_model_is_asked_without_thinking_and_only_its_answer_is_kept():
+    import torch
+
+    class Processor:
+        def apply_chat_template(self, messages, **options):
+            self.options = options
+            return "prompt"
+
+        def __call__(self, **inputs):
+            return Batch(input_ids=torch.zeros((1, 2), dtype=torch.long))
+
+        def batch_decode(self, out, **options):
+            return ["<think>hmm, no</think>yes"]
+
+    class Batch(dict):
+        def __init__(self, **items):
+            super().__init__(items)
+            self.input_ids = items["input_ids"]
+
+        def to(self, device):
+            return self
+
+    models = Models.__new__(Models)
+    models.torch, models.vlm_processor = torch, Processor()
+    models.vlm = type("Model", (), {"generate": lambda self, **kwargs: torch.zeros((1, 3), dtype=torch.long)})()
+    assert models.generate("q") == "yes"
+    assert models.vlm_processor.options["enable_thinking"] is False
+
+
+@pytest.mark.parametrize("wrapped", [False, True], ids=["transformers_4_array", "transformers_5_output"])
+def test_appearance_vectors_are_read_from_either_transformers_version(wrapped):
+    import torch
+
+    features = torch.ones((1, 2))
+    models = Models.__new__(Models)
+    models.torch = torch
+    models.clip_processor = lambda images, return_tensors: type("Batch", (dict,), {"to": lambda self, d: self})()
+    out = type("Output", (), {"pooler_output": features})() if wrapped else features
+    models.clip = type("Clip", (), {"get_image_features": lambda self: out})()
+    assert np.allclose(models.embed_images([None]), [[1.0, 1.0]])

@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 import numpy as np
 
-from vs.join import doubtful
+from vs.join import doubtful, same_people
 from vs.store import Store, Track, Video
 from vs.worker_api import LABELS, VEHICLES, Verdict, Worker
 
@@ -81,7 +81,7 @@ def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
         hits = [h for h in judged if h.verdict == "yes"]
         hits.sort(key=lambda h: h.track.id in weak)  # solid sightings first
         matched = sum(h.track.id not in weak for h in hits)
-        brief = _brief(hits, weak)
+        brief = _people(hits, weak) + _brief(hits, weak)
         if plan.kind == "examples":
             hits = hits[:SHOW_TOP]
         lead = f"{matched} match{brief}." if hits else "Not found in the indexed footage."
@@ -96,6 +96,14 @@ def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
     if waiting:
         text += f" Not indexed yet: {', '.join(waiting)}."
     return Answer(text, hits, checked, unclear, query_id)
+
+
+def _people(hits: list[Hit], weak: set[str]) -> str:
+    solid = [h.track for h in hits if h.track.id not in weak and h.track.label == "person"]
+    groups = len(same_people(solid))
+    if groups == len(solid):
+        return ""
+    return f", which look like about {groups} different {'person' if groups == 1 else 'people'}"
 
 
 def _brief(hits: list[Hit], weak: set[str]) -> str:

@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS tracks(
   start_s REAL NOT NULL, end_s REAL NOT NULL, crops TEXT NOT NULL, image_vec BLOB NOT NULL,
   boxes TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, question TEXT NOT NULL, plan TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS checks(
+-- ponytail: the table is named for the checking model; rename it when the model changes
+CREATE TABLE IF NOT EXISTS checks_qwen38(
   track_id TEXT NOT NULL, condition TEXT NOT NULL, verdict TEXT NOT NULL, PRIMARY KEY(track_id, condition));
 """
 
@@ -90,7 +91,7 @@ class Store:
     def save_tracks(self, video_id: str, tracks: list[Track]) -> None:
         with self.db:
             self.db.execute(
-                "DELETE FROM checks WHERE track_id IN (SELECT id FROM tracks WHERE video_id = ?)", (video_id,))
+                "DELETE FROM checks_qwen38 WHERE track_id IN (SELECT id FROM tracks WHERE video_id = ?)", (video_id,))
             self.db.execute("DELETE FROM tracks WHERE video_id = ?", (video_id,))
             self.db.executemany(
                 "INSERT INTO tracks VALUES(?,?,?,?,?,?,?,?,?)",
@@ -134,12 +135,12 @@ class Store:
 
     def verdict(self, track_id: str, condition: str) -> Verdict | None:
         row = self.db.execute(
-            "SELECT verdict FROM checks WHERE track_id = ? AND condition = ?", (track_id, condition)).fetchone()
+            "SELECT verdict FROM checks_qwen38 WHERE track_id = ? AND condition = ?", (track_id, condition)).fetchone()
         return row[0] if row else None
 
     def save_verdict(self, track_id: str, condition: str, verdict: Verdict) -> None:
         with self.db:
-            self.db.execute("INSERT OR REPLACE INTO checks VALUES(?,?,?)", (track_id, condition, verdict))
+            self.db.execute("INSERT OR REPLACE INTO checks_qwen38 VALUES(?,?,?)", (track_id, condition, verdict))
 
     def _track(self, row) -> Track:
         return Track(

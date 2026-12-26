@@ -66,6 +66,25 @@ def join_tracks(tracks: list[Track]) -> list[Track]:
     return joined
 
 
+def same_people(tracks: list[Track]) -> list[list[Track]]:
+    """Group entries that look like one person. Rough: it can both split and mix people."""
+    groups: list[list[Track]] = []
+    for track in sorted(tracks, key=lambda t: -len(t.boxes)):
+        best, score = None, SAME_PERSON
+        for i, group in enumerate(groups):
+            together = any(o.video_id == track.video_id and len(o.boxes.keys() & track.boxes.keys()) > 2 for o in group)
+            if together or track.person_vec is None:
+                continue
+            alike = max((cosine(track.person_vec, o.person_vec) for o in group if o.person_vec is not None), default=0.0)
+            if alike >= score:
+                best, score = i, alike
+        if best is None:
+            groups.append([track])
+        else:
+            groups[best] = [*groups[best], track]
+    return groups
+
+
 def _inside(a, b) -> float:
     """Share of box a that lies within box b."""
     width = max(0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))

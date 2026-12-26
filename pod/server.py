@@ -98,15 +98,15 @@ class Models:
         import torch
         from rfdetr import RFDETRLarge
         from rfdetr.assets.coco_classes import COCO_CLASSES
-        from transformers import AutoModel, AutoProcessor, Qwen2_5_VLForConditionalGeneration
+        from transformers import AutoModel, AutoModelForImageTextToText, AutoProcessor
 
         self.torch, self.names = torch, COCO_CLASSES
         self.detector = RFDETRLarge()
         clip = "google/siglip2-base-patch16-384"
         self.clip = AutoModel.from_pretrained(clip).to("cuda").eval()
         self.clip_processor = AutoProcessor.from_pretrained(clip)
-        vlm = "Qwen/Qwen2.5-VL-7B-Instruct"
-        self.vlm = Qwen2_5_VLForConditionalGeneration.from_pretrained(vlm, torch_dtype="auto").to("cuda").eval()
+        vlm = "Qwen/Qwen3.8-27B"  # about 56 GB, needs an 80 GB card
+        self.vlm = AutoModelForImageTextToText.from_pretrained(vlm, dtype="auto").to("cuda").eval()
         self.vlm_processor = AutoProcessor.from_pretrained(vlm)
 
     def frames(self, path: Path):
@@ -150,27 +150,32 @@ class Models:
     def embed_images(self, images):
         inputs = self.clip_processor(images=images, return_tensors="pt").to("cuda")
         with self.torch.no_grad():
-            return self.clip.get_image_features(**inputs).cpu().numpy()
+            return _features(self.clip.get_image_features(**inputs))
 
     def embed_text(self, text: str):
         inputs = self.clip_processor(
             text=[text.lower()], padding="max_length", max_length=64, truncation=True, return_tensors="pt"
         ).to("cuda")
         with self.torch.no_grad():
-            return self.clip.get_text_features(**inputs).cpu().numpy()[0]
+            return _features(self.clip.get_text_features(**inputs))[0]
 
     def generate(self, prompt: str, images=()) -> str:
         from PIL import Image
 
         content = [{"type": "image"} for _ in images] + [{"type": "text", "text": prompt}]
         text = self.vlm_processor.apply_chat_template(
-            [{"role": "user", "content": content}], tokenize=False, add_generation_prompt=True)
+            [{"role": "user", "content": content}], tokenize=False, add_generation_prompt=True, enable_thinking=False)
         pictures = [Image.open(io.BytesIO(i)).convert("RGB") for i in images] or None
         inputs = self.vlm_processor(text=[text], images=pictures, return_tensors="pt").to("cuda")
         with self.torch.no_grad():
             out = self.vlm.generate(**inputs, max_new_tokens=200, do_sample=False)
-        return self.vlm_processor.batch_decode(
-            out[:, inputs.input_ids.shape[1]:], skip_special_tokens=True)[0]
+        reply = self.vlm_processor.batch_decode(out[:, inputs.input_ids.shape[1]:], skip_special_tokens=True)[0]
+        return re.sub(r"(?s)^.*</think>", "", reply).strip()
+
+
+def _features(out) -> np.ndarray:
+    """SigLIP features: transformers 5 wraps them in an output object, 4 returned them bare."""
+    return getattr(out, "pooler_output", out).cpu().numpy()
 
 
 def _unit(vector) -> list[float]:

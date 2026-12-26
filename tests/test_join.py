@@ -1,6 +1,6 @@
 import numpy as np
 
-from vs.join import doubtful, join_tracks
+from vs.join import doubtful, join_tracks, same_people
 from vs.store import Track
 
 HERE, THERE = (10, 10, 10, 20), (70, 10, 10, 20)
@@ -41,3 +41,21 @@ def test_two_long_overlapping_people_are_both_counted():
     front = track("front", 0, 20, box=(10, 10, 20, 40))
     behind = track("behind", 0, 18, box=(12, 12, 8, 10))
     assert doubtful([front, behind]) == set()
+
+
+def seen_as(name, start, end, look):
+    return Track(name, "v", "person", start, end, [], np.array((1.0, 0.0)),
+                 {s: HERE for s in range(int(start), int(end) + 1)}, None if look is None else np.array(look))
+
+
+def test_entries_that_look_alike_are_counted_as_one_person():
+    found = same_people([seen_as("a", 0, 9, (1, 0)), seen_as("b", 60, 69, (1, 0.1)), seen_as("c", 90, 99, (0, 1))])
+    assert [[t.id for t in group] for group in found] == [["a", "b"], ["c"]]
+
+
+def test_look_alikes_seen_at_the_same_time_are_different_people():
+    assert len(same_people([seen_as("a", 0, 9, (1, 0)), seen_as("b", 0, 9, (1, 0))])) == 2
+
+
+def test_entries_with_no_person_match_score_each_count_alone():
+    assert len(same_people([seen_as("a", 0, 9, None), seen_as("b", 60, 69, None)])) == 2
