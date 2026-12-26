@@ -1,13 +1,15 @@
 """python -m vs.seats VIDEO_ID SECONDS  -> which seats stayed empty for at least that long."""
 import json
+import re
 import sys
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
 
 from vs.join import overlap
-from vs.store import Store, Track
+from vs.store import Store, Track, Video
 
 SEATED_SHARE, IN_SEAT = 0.6, 0.3
 
@@ -36,17 +38,55 @@ def longest_empty(seat: tuple, tracks: list[Track], duration_s: float) -> tuple[
     return best
 
 
+@dataclass(frozen=True)
+class Empty:
+    video: Video
+    seat: str
+    box: tuple
+    start: int
+    end: int
+
+
+def seats_for(store: Store, camera: str) -> dict[str, tuple]:
+    """Saved per camera so they can be corrected by hand; first proposed from its longest footage."""
+    path = store.data_dir / f"seats-{re.sub(r'[^\w-]', '_', camera)}.json"
+    if path.exists():
+        return {name: tuple(box) for name, box in json.loads(path.read_text()).items()}
+    videos = store.videos(camera, indexed=True)
+    if not videos:
+        return {}
+    longest = max(videos, key=lambda v: v.duration_s)
+    seats = propose_seats(store.tracks([longest.id]), longest.duration_s)
+    if seats:
+        path.write_text(json.dumps(seats, indent=1))
+    return seats
+
+
+def longest_gaps(store: Store, video: Video) -> list[Empty]:
+    """Longest empty stretch of each seat, longest first; one person's two seat boxes count once."""
+    tracks = store.tracks([video.id])
+    gaps = sorted(
+        (Empty(video, name, box, *longest_empty(box, tracks, video.duration_s))
+         for name, box in seats_for(store, video.camera).items()),
+        key=lambda g: g.start - g.end)
+    kept: list[Empty] = []
+    for gap in gaps:
+        twin = any(overlap(gap.box, other.box) > 0 and
+                   min(gap.end, other.end) - max(gap.start, other.start)
+                   >= 0.8 * (max(gap.end, other.end) - min(gap.start, other.start))
+                   for other in kept)
+        if gap.end > gap.start and not twin:
+            kept.append(gap)
+    return kept
+
+
 def main():
     video_id, limit = sys.argv[1], float(sys.argv[2])
     store = Store(Path("data"))
     video = store.video(video_id)
     tracks = store.tracks([video_id])
-    # seats are saved per camera so they can be corrected by hand and reused
-    path = store.data_dir / f"seats-{video.camera}.json"
-    if not path.exists():
-        path.write_text(json.dumps(propose_seats(tracks, video.duration_s), indent=1))
-    seats = json.loads(path.read_text())
-    print(f"{len(seats)} seats from {path}")
+    seats = seats_for(store, video.camera)
+    print(f"{len(seats)} seats")
     for name, box in seats.items():
         start, end = longest_empty(tuple(box), tracks, video.duration_s)
         if end - start >= limit:

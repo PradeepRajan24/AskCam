@@ -53,7 +53,7 @@ class Worker(Protocol):
 
 
 class HttpWorker:
-    def __init__(self, url: str = "http://127.0.0.1:8000", transport: httpx.BaseTransport | None = None):
+    def __init__(self, url: str = "http://127.0.0.1:8765", transport: httpx.BaseTransport | None = None):
         self.client = httpx.Client(base_url=url, timeout=3600, transport=transport)
         self.retry_wait = 2.0
 

@@ -21,16 +21,20 @@ def probe(path: Path) -> float:
         raise BadVideo(f"Video has no duration: {path.name}") from None
 
 
-def cut_clip(video, start_s: float, end_s: float, out_dir: Path, name: str) -> Path:
+def cut_clip(video, start_s: float, end_s: float, out_dir: Path, name: str, box: tuple | None = None) -> Path:
     start = max(0.0, start_s - 2)
     end = min(video.duration_s, end_s + 2)
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{name}.mp4"
     if not out.exists():
         part = out_dir / f"{name}.part.mp4"
+        draw = []
+        if box:  # percent of the frame
+            x, y, w, h = (v / 100 for v in box)
+            draw = ["-vf", f"drawbox=x=iw*{x:.4f}:y=ih*{y:.4f}:w=iw*{w:.4f}:h=ih*{h:.4f}:color=yellow:t=4"]
         subprocess.run(
             ["ffmpeg", "-y", "-loglevel", "error", "-ss", str(start), "-i", str(video.path), "-t", str(end - start),
-             "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(part)],
+             "-an", *draw, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(part)],
             check=True,
         )
         part.rename(out)

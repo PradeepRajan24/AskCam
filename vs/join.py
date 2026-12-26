@@ -19,6 +19,13 @@ def cosine(a: np.ndarray, b: np.ndarray) -> float:
     return float(a @ b / ((np.linalg.norm(a) * np.linalg.norm(b)) or 1.0))
 
 
+def together(a: Track, b: Track) -> bool:
+    """On screen at the same time in different places, so they cannot be one person."""
+    shared = a.boxes.keys() & b.boxes.keys()
+    return (a.video_id == b.video_id and len(shared) > 2
+            and float(np.mean([overlap(a.boxes[s], b.boxes[s]) for s in shared])) < DUPLICATE)
+
+
 def _same(a: Track, b: Track) -> bool:
     if a.label != b.label or not a.boxes or not b.boxes:
         return False

@@ -19,6 +19,14 @@
   <input name="question" placeholder="Did anyone walk past my office?" aria-label="Question" required size="60">
   <button>Ask</button>
 </form>
+<form id="watch">
+  <span>Alert me when a seat is empty for</span>
+  <input name="minutes" type="number" min="0.1" step="any" value="10" aria-label="Minutes" required size="4">
+  <span>minutes on camera</span>
+  <input name="camera" placeholder="Camera name" aria-label="Camera to watch" required>
+  <button>Add monitor</button>
+</form>
+<div id="monitors"></div>
 <p id="status" role="status"></p>
 <div id="results"></div>
 <script>
@@ -50,7 +58,7 @@ function show(title, hits, note) {
     video.src = hit.clip;
     const match = hit.match ? ` (${hit.match} match)` : note;
     card.append(video, el('p', `${hit.camera}, ${hit.at.replace('T', ' ')}, ${hit.label}${match}`));
-    if (hit.label === 'person') {
+    if (hit.track_id && hit.label === 'person') {
       const button = el('button', 'Find this person');
       button.onclick = async () => {
         const data = await call(`/similar/${hit.track_id}`);
@@ -66,10 +74,39 @@ function show(title, hits, note) {
   results.append(el('h2', title), grid);
 }
 
+async function alerts() {
+  const data = await (await fetch('/alerts')).json();
+  const list = document.getElementById('monitors');
+  list.replaceChildren(...data.monitors.map((monitor) => {
+    const row = el('p', `Watching ${monitor.camera} for seats empty ${monitor.minutes} minutes or more. `);
+    const button = el('button', 'Remove');
+    button.onclick = async () => {
+      await fetch(`/monitors/${monitor.id}`, {method: 'DELETE'});
+      await alerts();
+    };
+    row.append(button);
+    return row;
+  }));
+  results.replaceChildren();
+  show(`Alerts (${data.hits.length})`, data.hits, '');
+}
+
+document.getElementById('watch').onsubmit = async (event) => {
+  event.preventDefault();
+  const form = Object.fromEntries(new FormData(event.target));
+  if (await call('/monitors', {camera: form.camera, minutes: Number(form.minutes)})) {
+    status.textContent = '';
+    await alerts();
+  }
+};
+alerts();
+
 document.getElementById('add').onsubmit = async (event) => {
   event.preventDefault();
   const data = await call('/videos', Object.fromEntries(new FormData(event.target)));
-  if (data) status.textContent = `Indexed. ${data.people_and_vehicles} appearances found.`;
+  if (!data) return;
+  await alerts();
+  status.textContent = `Indexed. ${data.people_and_vehicles} appearances found.`;
 };
 
 document.getElementById('ask').onsubmit = async (event) => {

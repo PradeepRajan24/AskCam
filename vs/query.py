@@ -5,14 +5,21 @@ from datetime import date, datetime, timedelta
 
 import numpy as np
 
-from vs.join import doubtful, same_people
+from vs.join import doubtful, same_people, together
+from vs.seats import Empty, longest_gaps
 from vs.store import Store, Track, Video
-from vs.worker_api import LABELS, VEHICLES, Verdict, Worker
+from vs.worker_api import LABELS, VEHICLES, Plan, Verdict, Worker, WorkerUnavailable
 
 CHECK_TOP, SHOW_TOP = 20, 5
 CHECK_BATCH = 8  # entries the pod answers in one go
 # these need everyone checked; the parser sometimes treats them as "show me a few"
 EVERYONE = re.compile(r"\b(how many|any ?one|any ?body|every ?one|no ?body|no one)\b|^\s*who\b", re.IGNORECASE)
+SEAT = re.compile(r"\b(seats?|chairs?|desks?)\b", re.IGNORECASE)
+AWAY = re.compile(r"\b(empty|vacant|unoccupied|away|left|not (in|at|on)|(is|was|are|were)n'?t (in|at|on))\b", re.IGNORECASE)
+DURATION = re.compile(r"(\d+(?:\.\d+)?)\s*(h|m|s)(?:ours?|rs?|inutes?|ins?|econds?|ecs?)?\b", re.IGNORECASE)
+DEFAULT_EMPTY_S = 300
+LIKELY = 0.75  # person-matching score seen on office footage
+MIN_TALL = 15  # percent of frame height; smaller figures matched at random
 
 
 @dataclass(frozen=True)
@@ -22,6 +29,7 @@ class Hit:
     at: datetime
     verdict: Verdict | None = None
     score: float = 0.0
+    likely: bool = False
 
 
 @dataclass(frozen=True)
@@ -31,10 +39,16 @@ class Answer:
     checked: int = 0
     unclear: list[Hit] = field(default_factory=list)
     query_id: str = ""
+    spans: list[Empty] = field(default_factory=list)
 
 
 def ask(store: Store, worker: Worker, question: str, today: date) -> Answer:
-    plan = worker.parse(question, today, sorted({v.camera for v in store.videos()}))
+    try:
+        plan = worker.parse(question, today, sorted({v.camera for v in store.videos()}))
+    except WorkerUnavailable:
+        if not _about_seats(question):
+            raise
+        plan = Plan("every")  # seats need no pod; without it the whole footage is searched
     if plan.kind == "examples" and EVERYONE.search(question):
         plan = replace(plan, kind="every")
     query_id = store.save_query(question, plan)
@@ -47,6 +61,8 @@ def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
     if not videos:
         return Answer("No footage for that time or camera.", query_id=query_id)
     by_id = {v.id: v for v in videos if v.indexed}
+    if _about_seats(question):
+        return _seats(store, question, plan, list(by_id.values()), query_id)
     hits = []
     if plan.subject == "vehicle":
         labels = VEHICLES
@@ -99,6 +115,39 @@ def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
     return Answer(text, hits, checked, unclear, query_id)
 
 
+def _about_seats(question: str) -> bool:
+    return bool(SEAT.search(question) and AWAY.search(question))
+
+
+def _length(seconds: float) -> str:
+    minutes, seconds = divmod(int(seconds), 60)
+    return f"{minutes}m{seconds:02d}s" if minutes and seconds else f"{minutes}m" if minutes else f"{seconds}s"
+
+
+def empty_seats(store: Store, videos: list[Video], min_s: float, start=None, end=None) -> tuple[list[Empty], float]:
+    """Stretches of at least min_s inside the time window, and the longest stretch seen at all."""
+    gaps = [
+        g for video in videos for g in longest_gaps(store, video)
+        if (start is None or video.started_at + timedelta(seconds=g.end) >= start)
+        and (end is None or video.started_at + timedelta(seconds=g.start) <= end)
+    ]
+    return [g for g in gaps if g.end - g.start >= min_s], max((g.end - g.start for g in gaps), default=0)
+
+
+def _seats(store: Store, question: str, plan: Plan, videos: list[Video], query_id: str) -> Answer:
+    asked = DURATION.search(question)
+    min_s = float(asked[1]) * {"h": 3600, "m": 60, "s": 1}[asked[2].lower()] if asked else DEFAULT_EMPTY_S
+    spans, longest = empty_seats(store, videos, min_s, plan.start, plan.end)
+    if spans:
+        text = f"{len(spans)} seat{' was' if len(spans) == 1 else 's were'} empty for {_length(min_s)} or more."
+    elif videos and all(v.duration_s < min_s for v in videos):
+        text = f"The footage searched is shorter than {_length(min_s)}, so it cannot show that."
+    else:
+        text = f"No seat was empty for {_length(min_s)} or more. Longest: {_length(longest)}."
+    text += " This is about seats, not who sits in them." + _searched(videos, plan.start, plan.end)
+    return Answer(text, query_id=query_id, spans=spans)
+
+
 def _people(hits: list[Hit], weak: set[str]) -> str:
     solid = [h.track for h in hits if h.track.id not in weak and h.track.label == "person"]
     groups = len(same_people(solid))
@@ -145,12 +194,24 @@ def _cosine(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def similar(store: Store, track_id: str, limit: int = 10) -> list[Hit]:
+    """Entries that look like the chosen one; the likely ones first, then the next best."""
     chosen = store.track(track_id)
     by_id = {v.id: v for v in store.videos(indexed=True)}
     vector = "image_vec" if chosen.person_vec is None else "person_vec"  # never mix the two kinds of score
-    hits = [
-        Hit(t, by_id[t.video_id], by_id[t.video_id].started_at + timedelta(seconds=t.start_s),
-            score=_cosine(getattr(chosen, vector), getattr(t, vector)))
-        for t in store.tracks(list(by_id), chosen.label) if t.id != chosen.id and getattr(t, vector) is not None
-    ]
-    return sorted(hits, key=lambda h: -h.score)[:limit]
+    hits = sorted(
+        (Hit(t, by_id[t.video_id], by_id[t.video_id].started_at + timedelta(seconds=t.start_s),
+             score=_cosine(getattr(chosen, vector), getattr(t, vector)))
+         for t in store.tracks(list(by_id), chosen.label) if t.id != chosen.id and getattr(t, vector) is not None),
+        key=lambda h: -h.score)
+    same = [chosen]  # best first, so a better match blocks a worse one that was on screen with it
+    if vector == "person_vec" and _tall(chosen):
+        for i, hit in enumerate(hits):
+            if hit.score >= LIKELY and _tall(hit.track) and not any(together(hit.track, t) for t in same):
+                same.append(hit.track)
+                hits[i] = replace(hit, likely=True)
+    likely = [h for h in hits if h.likely]
+    return likely + [h for h in hits if not h.likely][:max(limit - len(likely), 0)]
+
+
+def _tall(track: Track) -> bool:
+    return not track.boxes or float(np.median([box[3] for box in track.boxes.values()])) >= MIN_TALL

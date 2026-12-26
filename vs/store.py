@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS tracks(
   id TEXT PRIMARY KEY, video_id TEXT NOT NULL REFERENCES videos(id), label TEXT NOT NULL,
   start_s REAL NOT NULL, end_s REAL NOT NULL, crops TEXT NOT NULL, image_vec BLOB NOT NULL,
   boxes TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS monitors(id INTEGER PRIMARY KEY, camera TEXT NOT NULL, minutes REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, question TEXT NOT NULL, plan TEXT NOT NULL);
 -- ponytail: the table is named for the checking model; rename it when the model changes
 CREATE TABLE IF NOT EXISTS checks_qwen38(
@@ -116,6 +117,17 @@ class Store:
     def track(self, track_id: str) -> Track | None:
         row = self.db.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
         return self._track(row) if row else None
+
+    def add_monitor(self, camera: str, minutes: float) -> int:
+        with self.db:
+            return self.db.execute("INSERT INTO monitors(camera, minutes) VALUES(?,?)", (camera, minutes)).lastrowid
+
+    def monitors(self) -> list[tuple[int, str, float]]:
+        return self.db.execute("SELECT id, camera, minutes FROM monitors ORDER BY id").fetchall()
+
+    def remove_monitor(self, monitor_id: int) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM monitors WHERE id = ?", (monitor_id,))
 
     def save_query(self, question: str, plan: Plan) -> str:
         query_id = uuid.uuid4().hex
