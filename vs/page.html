@@ -56,7 +56,7 @@ function show(title, hits, note) {
     video.controls = true;
     video.preload = 'none';
     video.src = hit.clip;
-    const match = hit.match ? ` (${hit.match} match)` : note;
+    const match = hit.match === 'unsure' ? ' (unsure: several people look like this)' : hit.match ? ` (${hit.match} match)` : note;
     card.append(video, el('p', `${hit.camera}, ${hit.at.replace('T', ' ')}, ${hit.label}${match}`));
     if (hit.track_id && hit.label === 'person') {
       const button = el('button', 'Find this person');

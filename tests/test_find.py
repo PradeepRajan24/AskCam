@@ -49,3 +49,19 @@ def test_clothes_are_only_trusted_on_the_same_day(store, tmp_path):
     store.save_tracks(later.id, [Track("next-day", later.id, "person", 0, 9, [], np.ones(2),
                                        {s: TALL for s in range(10)}, np.array((1, 0)))])
     assert marks(store, "me") == {"next-day": False}
+
+
+def crowd(store, tmp_path, alike, others):
+    """"me", then entries one after another: some dressed like me, the rest nothing like me."""
+    looks = [(1, 0)] * alike + [(0, 1)] * others
+    saved(store, tmp_path, ("me", 0, 9, TALL, (1, 0)),
+          *[(f"p{i}", 20 * i + 20, 20 * i + 29, TALL, vec) for i, vec in enumerate(looks)])
+    return {h.unsure for h in similar(store, "me") if h.likely}
+
+
+def test_matches_are_unsure_when_many_sightings_look_like_the_chosen_one(store, tmp_path):
+    assert crowd(store, tmp_path, alike=5, others=25) == {True}
+
+
+def test_matches_are_not_unsure_when_the_look_stands_out(store, tmp_path):
+    assert crowd(store, tmp_path, alike=2, others=28) == {False}

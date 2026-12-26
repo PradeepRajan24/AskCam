@@ -92,7 +92,7 @@ def create_app(store: Store, worker: Worker, embed=None) -> FastAPI:
     @app.get("/similar/{track_id}")
     async def same(track_id: str):
         found = similar(store, known_track(track_id).id)
-        return {"hits": [_hit(h) | {"match": "likely" if h.likely else "weak"} for h in found]}
+        return {"hits": [_hit(h) | {"match": "unsure" if h.unsure else "likely" if h.likely else "weak"} for h in found]}
 
     @app.get("/footage/{video_id}/{start}/{end}/{seat}")
     async def footage(video_id: str, start: int, end: int, seat: int):

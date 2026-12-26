@@ -19,6 +19,8 @@ AWAY = re.compile(r"\b(empty|vacant|unoccupied|away|left|not (in|at|on)|(is|was|
 DURATION = re.compile(r"(\d+(?:\.\d+)?)\s*(h|m|s)(?:ours?|rs?|inutes?|ins?|econds?|ecs?)?\b", re.IGNORECASE)
 DEFAULT_EMPTY_S = 300
 LIKELY = 0.94  # CLIP-ReID score; under 1 different pair in 100 on office crops passes it
+# ponytail: fitted on one office camera (mixed searches 11-16%, clean 3-10%); gives false alarms and misses
+ALIKE, CROWDED, ENOUGH = 0.92, 0.10, 20  # score, share of the day's clear sightings, fewest to judge by
 MIN_TALL = 15  # percent of frame height; smaller figures matched at random
 
 
@@ -30,6 +32,7 @@ class Hit:
     verdict: Verdict | None = None
     score: float = 0.0
     likely: bool = False
+    unsure: bool = False  # likely, but so are too many others to trust it
 
 
 @dataclass(frozen=True)
@@ -214,6 +217,9 @@ def similar(store: Store, track_id: str, limit: int = 10) -> list[Hit]:
             if hit.score >= LIKELY and hit.at.date() == day and _tall(hit.track) and not any(together(hit.track, t) for t in same):
                 same.append(hit.track)
                 hits[i] = replace(hit, likely=True)
+        clear = [h for h in hits if h.at.date() == day and _tall(h.track)]
+        if len(clear) >= ENOUGH and sum(h.score >= ALIKE for h in clear) > CROWDED * len(clear):
+            hits = [replace(h, unsure=h.likely) for h in hits]
     likely = [h for h in hits if h.likely]
     return likely + [h for h in hits if not h.likely][:max(limit - len(likely), 0)]
 
