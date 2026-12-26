@@ -1,5 +1,7 @@
 import base64
 import json
+import logging
+import time
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -47,16 +49,28 @@ class Worker(Protocol):
     def index(self, video: Path, zoom: list[float] | None = None) -> list[WorkerTrack]: ...
     def embed_text(self, text: str) -> list[float]: ...
     def parse(self, question: str, today: date, cameras: list[str]) -> Plan: ...
-    def check(self, crops: list[bytes], condition: str) -> Verdict: ...
+    def check(self, crop_sets: list[list[bytes]], condition: str) -> list[Verdict]: ...
 
 
 class HttpWorker:
     def __init__(self, url: str = "http://127.0.0.1:8000", transport: httpx.BaseTransport | None = None):
         self.client = httpx.Client(base_url=url, timeout=3600, transport=transport)
+        self.retry_wait = 2.0
+
+    def _send(self, path: str, **kwargs) -> httpx.Response:
+        tries = 1 if path == "/index" else 3  # sending a video again would repeat many minutes of paid work
+        for attempt in range(1, tries + 1):
+            try:
+                return self.client.post(path, **kwargs)
+            except httpx.TransportError as error:
+                if attempt == tries or isinstance(error, httpx.TimeoutException):
+                    raise
+                logging.warning("Worker request %s dropped, trying again: %s", path, error)
+                time.sleep(self.retry_wait)
 
     def _post(self, path: str, **kwargs):
         try:
-            response = self.client.post(path, **kwargs)
+            response = self._send(path, **kwargs)
             response.raise_for_status()
             return response.json()
         except httpx.HTTPStatusError as error:
@@ -90,6 +104,6 @@ class HttpWorker:
             row[key] = datetime.fromisoformat(row[key]) if row.get(key) else None
         return Plan(**row)
 
-    def check(self, crops: list[bytes], condition: str) -> Verdict:
-        encoded = [base64.b64encode(c).decode() for c in crops]
-        return self._post("/check", json={"crops": encoded, "condition": condition})["verdict"]
+    def check(self, crop_sets: list[list[bytes]], condition: str) -> list[Verdict]:
+        items = [[base64.b64encode(c).decode() for c in crops] for crops in crop_sets]
+        return self._post("/check", json={"items": items, "condition": condition})["verdicts"]

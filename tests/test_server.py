@@ -1,13 +1,15 @@
+import io
 from datetime import date, datetime
 
 import httpx
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from pod.server import Models, create_app
 from pod.tracks import Detection, greedy
-from vs.worker_api import HttpWorker, WorkerError
+from vs.worker_api import HttpWorker, WorkerError, WorkerUnavailable
 
 
 class FakeModels:
@@ -34,9 +36,10 @@ class FakeModels:
     def embed_text(self, text):
         return np.array([0.0, 2.0])
 
+    def generate_many(self, prompt, image_sets):
+        return ["maybe" if i == 0 else "Yes." for i in range(len(image_sets))]
+
     def generate(self, prompt, images=()):
-        if images:
-            return "maybe"
         return 'Sure: {"kind": "every", "start": "2026-12-24T00:00:00", "subject": "person", "condition": "has no mask"}'
 
 
@@ -61,7 +64,7 @@ def test_app_and_pod_agree_on_every_call_and_the_upload_is_deleted(video_file):
     assert pod.embed_text("red car") == [0.0, 1.0]
     plan = pod.parse("any unmasked?", date(2026, 12, 25), ["door"])
     assert (plan.kind, plan.start, plan.condition) == ("every", datetime(2026, 12, 24), "has no mask")
-    assert pod.check([b"jpg"], "has no mask") == "cant_tell"
+    assert pod.check([[b"jpg"], [b"jpg", b"jpg"]], "has no mask") == ["cant_tell", "yes"]
 
 
 @pytest.mark.parametrize("start,end,expected_end", [
@@ -115,10 +118,11 @@ def test_checking_model_is_asked_without_thinking_and_only_its_answer_is_kept():
             return "prompt"
 
         def __call__(self, **inputs):
-            return Batch(input_ids=torch.zeros((1, 2), dtype=torch.long))
+            self.inputs = inputs
+            return Batch(input_ids=torch.zeros((len(inputs["text"]), 2), dtype=torch.long))
 
         def batch_decode(self, out, **options):
-            return ["<think>hmm, no</think>yes"]
+            return ["<think>hmm, no</think>yes", "no"]
 
     class Batch(dict):
         def __init__(self, **items):
@@ -130,9 +134,14 @@ def test_checking_model_is_asked_without_thinking_and_only_its_answer_is_kept():
 
     models = Models.__new__(Models)
     models.torch, models.vlm_processor = torch, Processor()
-    models.vlm = type("Model", (), {"generate": lambda self, **kwargs: torch.zeros((1, 3), dtype=torch.long)})()
-    assert models.generate("q") == "yes"
+    models.vlm = type("Model", (), {"generate": lambda self, **kwargs: torch.zeros((2, 3), dtype=torch.long)})()
+    picture = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(picture, format="JPEG")
+    jpg = picture.getvalue()
+    assert models.generate_many("q", [[jpg], [jpg, jpg]]) == ["yes", "no"]
     assert models.vlm_processor.options["enable_thinking"] is False
+    sent = models.vlm_processor.inputs
+    assert (len(sent["text"]), len(sent["images"]), sent["padding"]) == (2, 3, True)
 
 
 @pytest.mark.parametrize("wrapped", [False, True], ids=["transformers_4_array", "transformers_5_output"])
@@ -146,3 +155,35 @@ def test_appearance_vectors_are_read_from_either_transformers_version(wrapped):
     out = type("Output", (), {"pooler_output": features})() if wrapped else features
     models.clip = type("Clip", (), {"get_image_features": lambda self: out})()
     assert np.allclose(models.embed_images([None]), [[1.0, 1.0]])
+
+
+def flaky(failures, seen):
+    def handle(request):
+        seen.append(request.url.path)
+        if len(seen) <= failures:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return httpx.Response(200, json={"vector": [1.0]})
+
+    client = HttpWorker(transport=httpx.MockTransport(handle))
+    client.retry_wait = 0
+    return client
+
+
+def test_a_dropped_connection_is_retried():
+    seen = []
+    assert flaky(2, seen).embed_text("red car") == [1.0]
+    assert len(seen) == 3
+
+
+def test_a_pod_that_stays_unreachable_is_given_up_on_after_three_tries():
+    seen = []
+    with pytest.raises(WorkerUnavailable):
+        flaky(9, seen).embed_text("red car")
+    assert len(seen) == 3
+
+
+def test_a_dropped_video_upload_is_not_sent_again(video_file):
+    seen = []
+    with pytest.raises(WorkerUnavailable):
+        flaky(9, seen).index(video_file)
+    assert seen == ["/index"]

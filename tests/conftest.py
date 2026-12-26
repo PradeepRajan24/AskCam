@@ -29,7 +29,7 @@ def video_file(tmp_path):
 class FakeWorker:
     def __init__(self, tracks=(), plan=None, verdicts=None, vector=(1.0, 0.0), down=False):
         self.tracks, self.plan, self.verdicts = list(tracks), plan, verdicts or {}
-        self.vector, self.down, self.checked = list(vector), down, []
+        self.vector, self.down, self.checked, self.batches = list(vector), down, [], []
 
     def _ping(self):
         if self.down:
@@ -48,10 +48,11 @@ class FakeWorker:
         self._ping()
         return self.plan
 
-    def check(self, crops, condition):
+    def check(self, crop_sets, condition):
         self._ping()
-        self.checked.append(crops[0])
-        return self.verdicts.get(crops[0], "no")
+        self.batches.append(len(crop_sets))
+        self.checked.extend(crops[0] for crops in crop_sets)
+        return [self.verdicts.get(crops[0], "no") for crops in crop_sets]
 
 
 def worker_track(name, label="person", start=0.0, end=1.0, vec=(1.0, 0.0)):

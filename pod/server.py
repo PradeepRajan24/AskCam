@@ -11,7 +11,7 @@ from typing import Literal
 
 import numpy as np
 from fastapi import FastAPI, Form, HTTPException, UploadFile
-from pydantic import BaseModel, TypeAdapter, ValidationError, confloat, field_validator, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, confloat, field_validator, model_validator
 
 from pod.tracks import Detection, build_tracks, to_verdict, with_tracker, zoomed
 
@@ -89,7 +89,7 @@ class ParseIn(BaseModel):
 
 
 class CheckIn(BaseModel):
-    crops: list[str]
+    items: list[list[str]] = Field(min_length=1, max_length=16)  # one list of pictures per entry
     condition: str
 
 
@@ -108,6 +108,7 @@ class Models:
         vlm = "Qwen/Qwen3.8-27B"  # about 56 GB, needs an 80 GB card
         self.vlm = AutoModelForImageTextToText.from_pretrained(vlm, dtype="auto").to("cuda").eval()
         self.vlm_processor = AutoProcessor.from_pretrained(vlm)
+        self.vlm_processor.tokenizer.padding_side = "left"  # so every reply in a batch starts at the same place
 
     def frames(self, path: Path):
         import cv2
@@ -160,17 +161,24 @@ class Models:
             return _features(self.clip.get_text_features(**inputs))[0]
 
     def generate(self, prompt: str, images=()) -> str:
+        return self.generate_many(prompt, [images])[0]
+
+    def generate_many(self, prompt: str, image_sets) -> list[str]:
+        """The same prompt about several sets of pictures, answered as one batch."""
         from PIL import Image
 
-        content = [{"type": "image"} for _ in images] + [{"type": "text", "text": prompt}]
-        text = self.vlm_processor.apply_chat_template(
-            [{"role": "user", "content": content}], tokenize=False, add_generation_prompt=True, enable_thinking=False)
-        pictures = [Image.open(io.BytesIO(i)).convert("RGB") for i in images] or None
-        inputs = self.vlm_processor(text=[text], images=pictures, return_tensors="pt").to("cuda")
+        texts = [
+            self.vlm_processor.apply_chat_template(
+                [{"role": "user", "content": [{"type": "image"} for _ in images] + [{"type": "text", "text": prompt}]}],
+                tokenize=False, add_generation_prompt=True, enable_thinking=False)
+            for images in image_sets
+        ]
+        pictures = [Image.open(io.BytesIO(i)).convert("RGB") for images in image_sets for i in images]
+        inputs = self.vlm_processor(text=texts, images=pictures or None, padding=True, return_tensors="pt").to("cuda")
         with self.torch.no_grad():
             out = self.vlm.generate(**inputs, max_new_tokens=200, do_sample=False)
-        reply = self.vlm_processor.batch_decode(out[:, inputs.input_ids.shape[1]:], skip_special_tokens=True)[0]
-        return re.sub(r"(?s)^.*</think>", "", reply).strip()
+        replies = self.vlm_processor.batch_decode(out[:, inputs.input_ids.shape[1]:], skip_special_tokens=True)
+        return [re.sub(r"(?s)^.*</think>", "", reply).strip() for reply in replies]
 
 
 def _features(out) -> np.ndarray:
@@ -233,8 +241,9 @@ def create_app(models) -> FastAPI:
 
     @app.post("/check")
     def check(body: CheckIn):
-        crops = [base64.b64decode(c) for c in body.crops]
-        return {"verdict": to_verdict(models.generate(CHECK_PROMPT.format(condition=body.condition), crops))}
+        image_sets = [[base64.b64decode(c) for c in crops] for crops in body.items]
+        replies = models.generate_many(CHECK_PROMPT.format(condition=body.condition), image_sets)
+        return {"verdicts": [to_verdict(reply) for reply in replies]}
 
     return app
 

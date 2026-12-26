@@ -10,6 +10,7 @@ from vs.store import Store, Track, Video
 from vs.worker_api import LABELS, VEHICLES, Verdict, Worker
 
 CHECK_TOP, SHOW_TOP = 20, 5
+CHECK_BATCH = 8  # entries the pod answers in one go
 # these need everyone checked; the parser sometimes treats them as "show me a few"
 EVERYONE = re.compile(r"\b(how many|any ?one|any ?body|every ?one|no ?body|no one)\b|^\s*who\b", re.IGNORECASE)
 
@@ -75,7 +76,7 @@ def rerun(store: Store, worker: Worker, query_id: str) -> Answer:
                 (Hit(h.track, h.video, h.at, score=_cosine(query, h.track.image_vec)) for h in hits),
                 key=lambda h: -h.score,
             )[:CHECK_TOP]
-        judged = [_judge(store, worker, h, condition, plan.negate) for h in hits]
+        judged = _judge(store, worker, hits, condition, plan.negate)
         checked = len(judged)
         unclear = [h for h in judged if h.verdict == "cant_tell"]
         hits = [h for h in judged if h.verdict == "yes"]
@@ -122,14 +123,21 @@ def _searched(videos: list[Video], start: datetime | None, end: datetime | None)
     return f" Searched: {', '.join(spans[:3])}{more}." if spans else ""
 
 
-def _judge(store: Store, worker: Worker, hit: Hit, condition: str, negate: bool) -> Hit:
-    verdict = store.verdict(hit.track.id, condition)
-    if verdict is None:
-        verdict = worker.check([c.read_bytes() for c in hit.track.crops], condition)
-        store.save_verdict(hit.track.id, condition, verdict)
-    if negate:
-        verdict = {"yes": "no", "no": "yes"}.get(verdict, "cant_tell")
-    return Hit(hit.track, hit.video, hit.at, verdict, hit.score)
+def _judge(store: Store, worker: Worker, hits: list[Hit], condition: str, negate: bool) -> list[Hit]:
+    verdicts = {h.track.id: store.verdict(h.track.id, condition) for h in hits}
+    waiting = [h for h in hits if verdicts[h.track.id] is None]
+    for start in range(0, len(waiting), CHECK_BATCH):
+        batch = waiting[start:start + CHECK_BATCH]
+        answered = worker.check([[c.read_bytes() for c in h.track.crops] for h in batch], condition)
+        for hit, verdict in zip(batch, answered, strict=True):
+            store.save_verdict(hit.track.id, condition, verdict)  # saved per batch, so a retry resumes here
+            verdicts[hit.track.id] = verdict
+    flipped = {"yes": "no", "no": "yes"}
+    return [
+        Hit(h.track, h.video, h.at,
+            flipped.get(verdicts[h.track.id], "cant_tell") if negate else verdicts[h.track.id], h.score)
+        for h in hits
+    ]
 
 
 def _cosine(a: np.ndarray, b: np.ndarray) -> float:

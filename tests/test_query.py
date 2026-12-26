@@ -6,7 +6,7 @@ import pytest
 from tests.conftest import FakeWorker, worker_track
 from vs.index import index_video
 from vs.query import ask, rerun
-from vs.worker_api import WorkerTrack
+from vs.worker_api import WorkerTrack, WorkerUnavailable
 from vs.worker_api import Plan
 
 TODAY = date(2026, 12, 25)
@@ -155,3 +155,26 @@ def test_answer_says_how_many_different_people_the_matches_look_like(store, vide
     index_video(store, FakeWorker(seen), video.id, embed=lambda crops: np.array([[1.0, 0.0]] * len(crops)))
     answer = ask(store, FakeWorker(plan=EVERY, verdicts={b"a": "yes", b"b": "yes"}), "q", TODAY)
     assert "2 match, which look like about 1 different person" in answer.text
+
+
+def test_entries_are_checked_eight_at_a_time(store, indexed):
+    indexed(people(20))
+    worker = FakeWorker(plan=EVERY)
+    assert ask(store, worker, "q", TODAY).checked == 20
+    assert worker.batches == [8, 8, 4]
+
+
+def test_batches_answered_before_a_failure_are_not_asked_again(store, indexed):
+    indexed(people(20))
+
+    class DropsSecondBatch(FakeWorker):
+        def check(self, crop_sets, condition):
+            if self.batches:
+                raise WorkerUnavailable("dropped")
+            return super().check(crop_sets, condition)
+
+    with pytest.raises(WorkerUnavailable):
+        ask(store, DropsSecondBatch(plan=EVERY), "q", TODAY)
+    worker = FakeWorker(plan=EVERY)
+    ask(store, worker, "q", TODAY)
+    assert worker.batches == [8, 4]
