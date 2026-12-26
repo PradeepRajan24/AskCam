@@ -18,7 +18,7 @@ SEAT = re.compile(r"\b(seats?|chairs?|desks?)\b", re.IGNORECASE)
 AWAY = re.compile(r"\b(empty|vacant|unoccupied|away|left|not (in|at|on)|(is|was|are|were)n'?t (in|at|on))\b", re.IGNORECASE)
 DURATION = re.compile(r"(\d+(?:\.\d+)?)\s*(h|m|s)(?:ours?|rs?|inutes?|ins?|econds?|ecs?)?\b", re.IGNORECASE)
 DEFAULT_EMPTY_S = 300
-LIKELY = 0.75  # person-matching score seen on office footage
+LIKELY = 0.94  # CLIP-ReID score; under 1 different pair in 100 on office crops passes it
 MIN_TALL = 15  # percent of frame height; smaller figures matched at random
 
 
@@ -203,10 +203,11 @@ def similar(store: Store, track_id: str, limit: int = 10) -> list[Hit]:
              score=_cosine(getattr(chosen, vector), getattr(t, vector)))
          for t in store.tracks(list(by_id), chosen.label) if t.id != chosen.id and getattr(t, vector) is not None),
         key=lambda h: -h.score)
+    day = by_id[chosen.video_id].started_at.date()  # clothes mean nothing on another day
     same = [chosen]  # best first, so a better match blocks a worse one that was on screen with it
     if vector == "person_vec" and _tall(chosen):
         for i, hit in enumerate(hits):
-            if hit.score >= LIKELY and _tall(hit.track) and not any(together(hit.track, t) for t in same):
+            if hit.score >= LIKELY and hit.at.date() == day and _tall(hit.track) and not any(together(hit.track, t) for t in same):
                 same.append(hit.track)
                 hits[i] = replace(hit, likely=True)
     likely = [h for h in hits if h.likely]

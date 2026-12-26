@@ -6,9 +6,9 @@ import numpy as np
 from pod.tracks import _iou
 from vs.store import Track
 
-CERTAIN, CERTAIN_GAP_S = 0.9, 60.0
+CERTAIN, CERTAIN_GAP_S = 0.97, 60.0
 MAX_GAP_S, SAME_LOOK, SAME_PLACE, DUPLICATE = 5.0, 0.8, 0.3, 0.6
-SAME_PERSON = 0.7  # person-matching score; on office crops same ~0.89, different ~0.54
+SAME_PERSON = 0.885  # CLIP-ReID score; lets through about 1 different pair in 6 on office crops
 
 
 def overlap(a, b) -> float:

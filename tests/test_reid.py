@@ -1,15 +1,17 @@
+import pickle
 import sqlite3
 from datetime import datetime
 
 import numpy as np
 import pytest
+import torch
 
 from tests.conftest import FakeWorker, worker_track
 from tests.test_join import track
 from vs.index import index_video
 from vs.join import join_tracks
 from vs.query import similar
-from vs.reid import load_embedder
+from vs.reid import load_embedder, refresh
 from vs.store import Store
 
 AT = datetime(2026, 12, 24, 9)
@@ -50,11 +52,38 @@ def test_index_made_before_person_matching_still_opens(tmp_path):
     assert Store(tmp_path).track("t").person_vec is None
 
 
-def test_only_the_inspected_weights_file_is_loaded(tmp_path):
+class RunsCode:
+    def __reduce__(self):
+        return (print, ("ran",))
+
+
+def test_weights_that_would_run_code_are_refused(tmp_path, capsys):
+    bad = tmp_path / "w.pth"
+    torch.save({"x": RunsCode()}, bad)
+    with pytest.raises(pickle.UnpicklingError):
+        load_embedder(bad)
+    assert "ran" not in capsys.readouterr().out
+
+
+def test_weights_for_another_model_are_refused(tmp_path):
     other = tmp_path / "w.pth"
-    other.write_bytes(b"something else")
-    with pytest.raises(ValueError, match="not the expected"):
+    torch.save({"image_encoder.positional_embedding": torch.zeros(129, 768)}, other)
+    with pytest.raises(RuntimeError, match="Missing key"):
         load_embedder(other)
+
+
+def test_recalculating_appearance_keeps_the_saved_answers(store, video_file):
+    video = store.add_video(video_file, "door", AT)
+    index_video(store, FakeWorker([worker_track("a"), worker_track("v", label="car")]), video.id, embed=by_first_letter)
+    person = next(t for t in store.tracks([video.id]) if t.label == "person")
+    store.save_verdict(person.id, "is wearing a cap", "yes")
+    assert refresh(store, lambda paths: [np.array((0.0, 1.0)) for _ in paths]) == 1
+    assert store.track(person.id).person_vec.tolist() == [0.0, 1.0]
+    assert store.verdict(person.id, "is wearing a cap") == "yes"
+
+
+def test_people_who_only_look_somewhat_alike_are_not_joined():
+    assert len(join_tracks([with_person("a", 0, 3, (1, 0)), with_person("b", 5, 9, (1, 0.6))])) == 2
 
 
 def test_a_very_strong_person_match_in_the_same_place_is_joined_despite_time():

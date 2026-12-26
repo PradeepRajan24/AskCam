@@ -105,6 +105,11 @@ class Store:
             )
             self.db.execute("UPDATE videos SET indexed = 1 WHERE id = ?", (video_id,))
 
+    def save_person_vec(self, track_id: str, vector: np.ndarray) -> None:
+        with self.db:
+            self.db.execute("UPDATE tracks SET person_vec = ? WHERE id = ?",
+                            (np.asarray(vector, dtype=np.float32).tobytes(), track_id))
+
     def tracks(self, video_ids: list[str], label: str | None = None) -> list[Track]:
         marks = ",".join("?" * len(video_ids))
         sql = f"SELECT * FROM tracks WHERE video_id IN ({marks})"
