@@ -69,7 +69,7 @@ def test_only_somewhat_alike_entries_are_counted_as_different_people():
 
 
 def test_the_same_clothes_on_another_day_count_as_another_person():
-    entries = [seen_as("a", 0, 9, (1, 0)), seen_as("b", 60, 69, (1, 0)), seen_as("c", 0, 9, (1, 0))]
+    entries = [seen_as("a", 0, 9, (1, 0)), seen_as("b", 60, 69, (1, 0)), seen_as("c", 30, 39, (1, 0))]
     days = 24, 24, 25
     hits = [Hit(t, None, datetime(2026, 12, day, 9)) for t, day in zip(entries, days)]
     assert _people(hits, set()) == ", which look like about 2 different people"
