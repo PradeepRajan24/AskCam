@@ -2,6 +2,7 @@
 import base64
 import io
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -105,6 +106,8 @@ class Models:
         clip = "google/siglip2-base-patch16-384"
         self.clip = AutoModel.from_pretrained(clip).to("cuda").eval()
         self.clip_processor = AutoProcessor.from_pretrained(clip)
+        if os.environ.get("INDEX_ONLY"):  # indexing needs no checking model, so a smaller card will do
+            return
         vlm = "Qwen/Qwen3.8-27B"  # about 56 GB, needs an 80 GB card
         self.vlm = AutoModelForImageTextToText.from_pretrained(vlm, dtype="auto").to("cuda").eval()
         self.vlm_processor = AutoProcessor.from_pretrained(vlm)
