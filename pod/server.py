@@ -11,12 +11,13 @@ from typing import Literal
 
 import numpy as np
 from fastapi import FastAPI, Form, HTTPException, UploadFile
-from pydantic import BaseModel, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, TypeAdapter, ValidationError, confloat, field_validator, model_validator
 
-from pod.tracks import Detection, build_tracks, to_verdict, zoomed
+from pod.tracks import Detection, build_tracks, to_verdict, with_tracker, zoomed
 
 SAMPLE_FPS = 4
-THRESHOLD = 0.35  # with zoomed tiles; 0.2 boxed bags and doubles, 0.5 missed far people
+THRESHOLD = 0.1  # low on purpose: the tracker uses faint boxes to hold on to people it already follows
+REID_WEIGHTS = Path(__file__).with_name("osnet_ain_x1_0_msmt17.pt")
 KEEP = {"person", "bicycle", "car", "motorcycle", "bus", "truck"}
 
 PARSE_PROMPT = """Turn a question about security camera footage into one JSON object with these keys:
@@ -74,6 +75,9 @@ class PlanOut(BaseModel):
         return self
 
 
+Area = TypeAdapter(tuple[confloat(ge=0, le=1), confloat(ge=0, le=1), confloat(ge=0, le=1), confloat(ge=0, le=1)] | None)
+
+
 class TextIn(BaseModel):
     text: str
 
@@ -127,6 +131,15 @@ class Models:
             if self.names.get(int(c)) in KEEP
         ]
 
+    def assigner(self):
+        """A fresh tracker for one video. Settings tried on the office camera at 4 samples a second."""
+        from boxmot import OccluBoost, OccluBoostConfig, ReIDConfig
+
+        return with_tracker(OccluBoost(
+            OccluBoostConfig(use_cmc=False, det_thresh=0.35, new_track_thresh=0.4, instant_confirm_thresh=0.4),
+            reid=ReIDConfig(model=str(REID_WEIGHTS), device="cuda", allow_download=False),
+        ))
+
     def jpeg(self, image) -> bytes:
         from PIL import Image
 
@@ -169,7 +182,11 @@ def create_app(models) -> FastAPI:
     app = FastAPI()
 
     @app.post("/index")
-    def index(video: UploadFile, duration_s: float = Form()):
+    def index(video: UploadFile, duration_s: float = Form(), zoom: str = Form("null")):
+        try:
+            back = Area.validate_json(zoom)
+        except ValidationError as error:
+            raise HTTPException(422, "The back area must be four fractions: left, top, right, bottom") from error
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / f"upload{Path(video.filename or '').suffix}"
             with path.open("wb") as handle:
@@ -181,7 +198,7 @@ def create_app(models) -> FastAPI:
                     reached[:] = [at]
                     yield at, image
 
-            tracks = build_tracks(frames(), zoomed(models.detect))
+            tracks = build_tracks(frames(), zoomed(models.detect, back), assign=models.assigner())
         if not reached or reached[0] < duration_s - 2:
             raise HTTPException(422, "The pod could not decode the whole video. Convert it to H.264 MP4 and retry.")
         return [

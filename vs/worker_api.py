@@ -1,4 +1,5 @@
 import base64
+import json
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -43,7 +44,7 @@ class Plan:
 
 
 class Worker(Protocol):
-    def index(self, video: Path) -> list[WorkerTrack]: ...
+    def index(self, video: Path, zoom: list[float] | None = None) -> list[WorkerTrack]: ...
     def embed_text(self, text: str) -> list[float]: ...
     def parse(self, question: str, today: date, cameras: list[str]) -> Plan: ...
     def check(self, crops: list[bytes], condition: str) -> Verdict: ...
@@ -67,10 +68,10 @@ class HttpWorker:
         except (httpx.HTTPError, ValueError) as error:
             raise WorkerUnavailable(f"Worker request {path} failed: {error}") from error
 
-    def index(self, video: Path) -> list[WorkerTrack]:
+    def index(self, video: Path, zoom: list[float] | None = None) -> list[WorkerTrack]:
         duration = probe(video)
         with video.open("rb") as handle:
-            rows = self._post("/index", files={"video": (video.name, handle)}, data={"duration_s": duration})
+            rows = self._post("/index", files={"video": (video.name, handle)}, data={"duration_s": duration, "zoom": json.dumps(zoom)})
         return [
             WorkerTrack(
                 r["label"], r["start_s"], r["end_s"],

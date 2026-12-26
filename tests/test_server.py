@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pod.server import Models, create_app
-from pod.tracks import Detection
+from pod.tracks import Detection, greedy
 from vs.worker_api import HttpWorker, WorkerError
 
 
@@ -21,6 +21,9 @@ class FakeModels:
     def detect(self, image):
         # one person, seen on the whole frame only (the zoomed tiles are smaller)
         return [Detection("person", (10, 10, 50, 90), 0.9)] if image.shape[0] == 100 else []
+
+    def assigner(self):
+        return greedy()
 
     def jpeg(self, image):
         return b"jpg"

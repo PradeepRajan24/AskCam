@@ -1,3 +1,4 @@
+import json
 import shutil
 import tempfile
 from dataclasses import replace
@@ -15,15 +16,18 @@ from vs.worker_api import Worker
 # ponytail: a person crossing a piece boundary becomes two tracks
 def index_video(store: Store, worker: Worker, video_id: str, chunk_s: int = 600, embed=None) -> int:
     video = store.video(video_id)
+    # far area of this camera's view to zoom into: [left, top, right, bottom] as fractions of the frame
+    saved = store.data_dir / f"zoom-{Path(video.camera).name}.json"
+    zoom = json.loads(saved.read_text()) if saved.exists() else None
     if video.duration_s <= chunk_s:
-        found = worker.index(video.path)
+        found = worker.index(video.path, zoom)
     else:
         with tempfile.TemporaryDirectory(dir=store.data_dir) as folder:
             found = [
                 replace(t, start_s=t.start_s + offset, end_s=t.end_s + offset,
                         boxes={int(second + offset): box for second, box in t.boxes.items()})
                 for offset, piece in split(video.path, chunk_s, Path(folder))
-                for t in worker.index(piece)
+                for t in worker.index(piece, zoom)
             ]
     for stale in (store.data_dir / "clips").glob(f"{video_id[:12]}-*"):
         stale.unlink()

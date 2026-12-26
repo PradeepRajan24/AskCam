@@ -35,7 +35,8 @@ class FakeWorker:
         if self.down:
             raise WorkerUnavailable("pod is not reachable")
 
-    def index(self, video):
+    def index(self, video, zoom=None):
+        self.zoom = zoom
         self._ping()
         return self.tracks
 

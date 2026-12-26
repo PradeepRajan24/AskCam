@@ -66,3 +66,12 @@ def test_freshly_indexed_sightings_of_one_person_are_joined(store, video_file):
     pieces = [replace(worker_track("a", start=0, end=0.5), boxes=box),
               replace(worker_track("b", start=1, end=1.5), boxes={1: box[0]})]
     assert index_video(store, FakeWorker(pieces), video.id) == 1
+
+
+@pytest.mark.parametrize("saved,expected", [("[0.5, 0, 1, 0.4]", [0.5, 0, 1, 0.4]), (None, None)])
+def test_a_camera_with_a_saved_back_area_is_indexed_with_it(store, video_file, saved, expected):
+    if saved:
+        (store.data_dir / "zoom-door.json").write_text(saved)
+    worker = FakeWorker()
+    index_video(store, worker, store.add_video(video_file, "door", AT).id)
+    assert worker.zoom == expected
