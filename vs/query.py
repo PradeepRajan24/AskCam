@@ -149,8 +149,12 @@ def _seats(store: Store, question: str, plan: Plan, videos: list[Video], query_i
 
 
 def _people(hits: list[Hit], weak: set[str]) -> str:
-    solid = [h.track for h in hits if h.track.id not in weak and h.track.label == "person"]
-    groups = len(same_people(solid))
+    days: dict[date, list[Track]] = {}  # clothes mean nothing on another day
+    for h in hits:
+        if h.track.id not in weak and h.track.label == "person":
+            days.setdefault(h.at.date(), []).append(h.track)
+    solid = [t for tracks in days.values() for t in tracks]
+    groups = sum(len(same_people(tracks)) for tracks in days.values())
     if groups == len(solid):
         return ""
     return f", which look like about {groups} different {'person' if groups == 1 else 'people'}"

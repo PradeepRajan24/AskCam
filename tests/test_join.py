@@ -1,5 +1,8 @@
 import numpy as np
 
+from datetime import datetime
+
+from vs.query import Hit, _people
 from vs.join import doubtful, join_tracks, same_people
 from vs.store import Track
 
@@ -59,3 +62,14 @@ def test_look_alikes_seen_at_the_same_time_are_different_people():
 
 def test_entries_with_no_person_match_score_each_count_alone():
     assert len(same_people([seen_as("a", 0, 9, None), seen_as("b", 60, 69, None)])) == 2
+
+
+def test_only_somewhat_alike_entries_are_counted_as_different_people():
+    assert len(same_people([seen_as("a", 0, 9, (1, 0)), seen_as("b", 60, 69, (1, 0.48))])) == 2
+
+
+def test_the_same_clothes_on_another_day_count_as_another_person():
+    entries = [seen_as("a", 0, 9, (1, 0)), seen_as("b", 60, 69, (1, 0)), seen_as("c", 0, 9, (1, 0))]
+    days = 24, 24, 25
+    hits = [Hit(t, None, datetime(2026, 12, day, 9)) for t, day in zip(entries, days)]
+    assert _people(hits, set()) == ", which look like about 2 different people"

@@ -9,6 +9,8 @@ from vs.store import Track
 CERTAIN, CERTAIN_GAP_S = 0.97, 60.0
 MAX_GAP_S, SAME_LOOK, SAME_PLACE, DUPLICATE = 5.0, 0.8, 0.3, 0.6
 SAME_PERSON = 0.885  # CLIP-ReID score; lets through about 1 different pair in 6 on office crops
+# grouping has no time or place to go on, so it asks more; small far-off figures still get mixed
+GROUP_PERSON = 0.93
 
 
 def overlap(a, b) -> float:
@@ -77,7 +79,7 @@ def same_people(tracks: list[Track]) -> list[list[Track]]:
     """Group entries that look like one person. Rough: it can both split and mix people."""
     groups: list[list[Track]] = []
     for track in sorted(tracks, key=lambda t: -len(t.boxes)):
-        best, score = None, SAME_PERSON
+        best, score = None, GROUP_PERSON
         for i, group in enumerate(groups):
             together = any(o.video_id == track.video_id and len(o.boxes.keys() & track.boxes.keys()) > 2 for o in group)
             if together or track.person_vec is None:
