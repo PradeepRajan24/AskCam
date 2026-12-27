@@ -11,31 +11,43 @@
   .grid small { color: #555; display: block; }
   #answer { font-size: 1.2rem; }
   summary { cursor: pointer; margin: 1rem 0; }
-  canvas { max-width: 100%; border: 1px solid #999; cursor: crosshair; }
+  #stage { position: relative; }
+  #player { display: block; width: 100%; aspect-ratio: auto; }
+  #draw { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #draw.drawing { pointer-events: auto; cursor: crosshair; }
+  .row { display: flex; gap: .5rem; align-items: center; margin: .4rem 0; flex-wrap: wrap; }
+  .line { position: relative; height: 1.1rem; background: #eee; cursor: pointer; flex: 1 1 100%; }
+  .line i, .line b { position: absolute; top: 0; bottom: 0; }
+  .line i { opacity: .35; }
+  .line b { width: 2px; }
   select { font: inherit; padding: .4rem; }
 </style>
 <h1>Video search</h1>
+<h2>Find and count</h2>
+<form id="count">
+  <select name="video" aria-label="Video" required></select>
+  <input name="words" placeholder="what to look for, several with commas" aria-label="What to look for" required size="34">
+  <button>Look</button>
+</form>
+<div id="stage">
+  <video id="player" controls preload="metadata" muted></video>
+  <canvas id="draw"></canvas>
+</div>
+<div id="things"></div>
+<form id="zone" class="row">
+  <button type="button" id="drawing">Draw a line or area</button>
+  <input name="name" placeholder="Zone name" aria-label="Zone name" required maxlength="40" hidden>
+  <button hidden>Save zone</button>
+  <span hidden>2 points make a counting line, 3 or more an area.</span>
+</form>
+<div id="zones" class="row"></div>
+<h2>Ask</h2>
 <form id="ask">
   <input name="question" placeholder="Was anyone here after 6pm?" aria-label="Question" required size="60">
   <button>Ask</button>
 </form>
 <p id="status" role="status"></p>
 <div id="results"></div>
-<h2>Find and count</h2>
-<form id="count">
-  <select name="video" aria-label="Video" required></select>
-  <input name="word" placeholder="what to look for, in a word or two" aria-label="What to look for" required size="34">
-  <button>Look</button>
-</form>
-<div id="searches"></div>
-<p>Zones (optional): click 2 points for a counting line, or 3 or more for an area, then name it.</p>
-<canvas id="draw" width="0" height="0"></canvas>
-<form id="zone">
-  <input name="name" placeholder="Zone name" aria-label="Zone name" required maxlength="40">
-  <button>Save zone</button>
-  <button type="button" id="clear">Clear points</button>
-</form>
-<div id="zones"></div>
 <h2>Alerts</h2>
 <form id="watch">
   <span>Alert me when</span>
@@ -144,7 +156,7 @@ document.getElementById('watch').onsubmit = async (event) => {
   const body = {word: form.word, zone_id: Number(form.zone), missing: Boolean(form.missing), minutes: Number(form.minutes)};
   if (await call('/monitors', body)) {
     status.textContent = '';
-    await loadSearches();
+    await loadThings();
     await alerts();
   }
 };
@@ -170,80 +182,142 @@ document.getElementById('ask').onsubmit = async (event) => {
 };
 
 const pick = document.querySelector('#count select'), canvas = document.getElementById('draw');
-const backdrop = new Image();
-let videos = [], zones = [], points = [];
+const player = document.getElementById('player'), stage = document.getElementById('zone');
+const COLOURS = ['#ffd400', '#00e5ff', '#ff4fd8', '#7dff4f', '#ff8a00', '#b18cff'];
+let videos = [], zones = [], points = [], things = [], drawing = false;
 const chosen = () => videos.find((v) => v.id === pick.value);
+
+// where the thing is at this moment, moving smoothly between the two pictures either side of it
+function boxAt(track, n) {
+  if (n < track[0][0] - .5 || n > track.at(-1)[0] + .5) return null;
+  const next = track.findIndex((p) => p[0] >= n);
+  if (next === -1) return track.at(-1).slice(1);
+  if (next === 0) return track[0].slice(1);
+  const a = track[next - 1], b = track[next];
+  if (b[0] - a[0] > 3) return null;
+  const share = (n - a[0]) / (b[0] - a[0]);
+  return a.slice(1).map((v, i) => v + (b[i + 1] - v) * share);
+}
 
 function paint() {
   const pen = canvas.getContext('2d');
-  canvas.width = backdrop.naturalWidth;
-  canvas.height = backdrop.naturalHeight;
-  pen.drawImage(backdrop, 0, 0);
+  const w = canvas.width = player.videoWidth || 640, h = canvas.height = player.videoHeight || 360;
+  const size = Math.max(Math.round(w / 45), 11);
+  pen.lineWidth = Math.max(w / 320, 2);
+  pen.font = `${size}px system-ui`;
+  const label = (text, x, y, colour) => {
+    pen.fillStyle = colour;
+    pen.fillRect(x, y - size - 2, pen.measureText(text).width + 6, size + 2);
+    pen.fillStyle = '#000';
+    pen.fillText(text, x + 3, y - 3);
+  };
+  for (const thing of things.filter((t) => t.on)) {
+    for (const track of thing.tracks) {
+      const box = boxAt(track, player.currentTime * thing.fps);
+      if (!box) continue;
+      pen.strokeStyle = thing.colour;
+      pen.strokeRect(box[0] * w, box[1] * h, box[2] * w, box[3] * h);
+      label(thing.word, box[0] * w, box[1] * h, thing.colour);
+    }
+  }
   const shapes = zones.filter((z) => z.camera === chosen()?.camera).concat(points.length ? [{name: '', points}] : []);
   for (const shape of shapes) {
-    const at = shape.points.map(([x, y]) => [x * canvas.width, y * canvas.height]);
+    const at = shape.points.map(([x, y]) => [x * w, y * h]);
     pen.beginPath();
     at.forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y));
     if (at.length > 2) pen.closePath();
-    pen.lineWidth = 3;
-    pen.strokeStyle = shape.name ? 'yellow' : 'red';
+    pen.strokeStyle = pen.fillStyle = shape.name ? '#fff' : '#f00';
     pen.stroke();
     for (const [x, y] of at) pen.fillRect(x - 3, y - 3, 6, 6);
-    pen.fillStyle = 'yellow';
-    pen.font = '16px system-ui';
-    pen.fillText(shape.name, at[0][0] + 6, at[0][1] - 6);
+    if (shape.name) label(shape.name, at[0][0], at[0][1], '#fff');
   }
 }
-backdrop.onload = paint;
+(function frame() { paint(); requestAnimationFrame(frame); })();
+
+function setDrawing(on) {
+  drawing = on;
+  points = [];
+  canvas.classList.toggle('drawing', on);
+  for (const node of [...stage.children].slice(1)) node.hidden = !on;
+  document.getElementById('drawing').textContent = on ? 'Cancel' : 'Draw a line or area';
+  if (on) player.pause();
+}
+document.getElementById('drawing').onclick = () => setDrawing(!drawing);
 canvas.onclick = (event) => {
   const box = canvas.getBoundingClientRect();
   points.push([(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height]
     .map((v) => Math.min(Math.max(v, 0), 1)));
-  paint();
 };
-document.getElementById('clear').onclick = () => { points = []; paint(); };
 
-async function get(url) { return (await fetch(url)).json(); }
+function seek(seconds) {
+  player.currentTime = Math.max(seconds - 1, 0);
+  player.play();
+}
+
+// a strip of the whole video: shaded while the thing is in view, a mark for each crossing or visit
+function strip(thing) {
+  const line = el('div'), total = chosen().seconds;
+  line.className = 'line';
+  const add = (tag, from, to) => {
+    const node = el(tag);
+    node.style.left = `${100 * from / total}%`;
+    if (to !== undefined) node.style.width = `${Math.max(100 * (to - from) / total, .2)}%`;
+    node.style.background = thing.colour;
+    line.append(node);
+  };
+  for (const track of thing.tracks) add('i', track[0][0] / thing.fps, track.at(-1)[0] / thing.fps);
+  for (const zone of thing.zones) for (const mark of zone.marks) add('b', mark);
+  line.onclick = (event) => {
+    const box = line.getBoundingClientRect();
+    seek(total * (event.clientX - box.left) / box.width);
+  };
+  return line;
+}
+
+let drawn = '';
+async function loadThings() {
+  const video = pick.value;
+  const mine = (await get('/searches')).searches.filter((s) => s.video_id === video);
+  const data = await Promise.all(mine.map((s) => get(`/searches/${s.id}/play`)));
+  if (video !== pick.value) return;
+  const off = new Set(things.filter((t) => !t.on).map((t) => t.word));
+  things = mine.map((search, i) => ({...data[i], ...search, colour: COLOURS[i % COLOURS.length], on: !off.has(search.word)}));
+  const now = JSON.stringify([video, things]);
+  if (now === drawn) return;
+  drawn = now;
+  document.getElementById('things').replaceChildren(...things.map((thing) => {
+    const progress = thing.status === 'done' ? '' : thing.status === 'failed' ? 'stopped before the end, press Look to retry'
+      : thing.total ? `looking, ${Math.round(100 * thing.done / thing.total)}%` : 'waiting its turn';
+    const row = el('div'), tick = el('input'), name = el('label');
+    row.className = 'row';
+    tick.type = 'checkbox';
+    tick.checked = thing.on;
+    tick.onchange = () => { thing.on = tick.checked; };
+    const dot = el('b', thing.word);
+    dot.style.borderBottom = `4px solid ${thing.colour}`;
+    name.append(tick, ' ', dot);
+    const said = [...thing.zones.map((z) => z.text), progress, thing.note].filter(Boolean).join(' · ');
+    row.append(name, el('span', said), strip(thing));
+    return row;
+  }));
+}
 
 async function loadZones() {
   zones = (await get('/zones')).zones;
   document.getElementById('zones').replaceChildren(...zones.filter((z) => z.camera === chosen()?.camera).map((zone) => {
-    const row = el('p', `${zone.name} (${zone.points.length === 2 ? 'line' : 'area'}) `);
+    const tag = el('span', `${zone.name} `);
     const button = el('button', 'Remove');
     button.onclick = async () => { await fetch(`/zones/${zone.id}`, {method: 'DELETE'}); await loadZones(); };
-    row.append(button);
-    return row;
+    tag.append(button);
+    return tag;
   }));
   const areas = zones.filter((z) => z.points.length > 2);
   const select = document.querySelector('#watch [name=zone]'), before = select.value;
   select.replaceChildren(...(areas.length ? areas.map((z) => new Option(`${z.camera}: ${z.name}`, z.id))
     : [new Option('draw an area first', '')]));
   if (areas.some((z) => String(z.id) === before)) select.value = before;
-  paint();
-  await loadSearches();
+  await loadThings();
   await alerts();
-}
-
-async function loadSearches() {
-  const all = (await get('/searches')).searches.filter((s) => s.video_id === pick.value);
-  const here = zones.filter((z) => z.camera === chosen()?.camera);
-  document.getElementById('searches').replaceChildren(...all.map((search) => {
-    const progress = search.status === 'done' ? 'done' : search.status === 'failed' ? 'failed, press Look to retry'
-      : search.total ? `${Math.round(100 * search.done / search.total)}% looked through` : 'starting';
-    const row = el('p', `${search.word}: ${progress} `);
-    for (const zone of [null, ...here]) {
-      const button = el('button', zone ? `Count for ${zone.name}` : 'Show all');
-      button.onclick = async () => {
-        const data = await call(`/searches/${search.id}${zone ? `?zone=${zone.id}` : ''}`);
-        if (!data) return;
-        answer(data.text);
-        show('Seen', data.hits, '');
-        show('Probably something else', data.doubtful, '', results, true);
-      };
-      row.append(button, ' ');
-    }
-    return row;
-  }));
 }
 
 async function loadVideos() {
@@ -251,30 +325,36 @@ async function loadVideos() {
   const before = pick.value;
   pick.replaceChildren(...videos.map((v) => new Option(`${v.camera}: ${v.name}`, v.id)));
   if (videos.some((v) => v.id === before)) pick.value = before;
-  if (pick.value) backdrop.src = `/frame/${pick.value}?at=${Math.min(30, chosen().seconds / 2)}`;
+  if (pick.value && player.dataset.id !== pick.value) {
+    player.dataset.id = pick.value;
+    player.src = `/video/${pick.value}`;
+  }
   await loadZones();
 }
 
-pick.onchange = () => { points = []; loadVideos(); };
+pick.onchange = () => { setDrawing(false); things = []; loadVideos(); };
 document.getElementById('count').onsubmit = async (event) => {
   event.preventDefault();
   const form = Object.fromEntries(new FormData(event.target));
-  if (await call('/searches', {video_id: form.video, word: form.word})) {
-    status.textContent = '';
-    await loadSearches();
+  for (const word of form.words.split(',').map((w) => w.trim()).filter(Boolean)) {
+    if (!await call('/searches', {video_id: form.video, word})) return;
   }
+  status.textContent = '';
+  await loadThings();
 };
 document.getElementById('zone').onsubmit = async (event) => {
   event.preventDefault();
-  if (points.length < 2) { status.textContent = 'Click at least 2 points on the picture first.'; return; }
+  if (points.length < 2) { status.textContent = 'Click at least 2 points on the video first.'; return; }
   const name = new FormData(event.target).get('name');
   if (await call('/zones', {camera: chosen().camera, name, points})) {
     status.textContent = '';
-    points = [];
     event.target.reset();
+    setDrawing(false);
     await loadZones();
   }
 };
+async function get(url) { return (await fetch(url)).json(); }
+
 loadVideos();
-setInterval(() => { loadSearches(); alerts(); }, 5000);
+setInterval(() => { loadThings(); alerts(); }, 5000);
 </script>

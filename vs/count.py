@@ -335,6 +335,42 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
             text = f"Not finished ({search['done']} of {search['total']} pictures), so this covers only the start. {text}"
         return {"text": text, "hits": hits[:SHOW], "doubtful": doubtful[:SHOW]}
 
+    @app.get("/video/{video_id}")
+    async def whole(video_id: str):
+        return FileResponse(known_video(video_id).path, media_type="video/mp4")
+
+    @app.get("/searches/{search_id}/play")
+    async def play(search_id: int):
+        """What to draw over the video: each thing's boxes over time, and what every zone saw of them."""
+        search = known_search(search_id)
+        video, word = known_video(search["video_id"]), search["word"]
+        frames = store.search_frames(search_id)
+        note = ""
+        if search["status"] == "done":
+            everywhere = {"id": 0, "name": "the picture", "points": [[0, 0], [1, 0], [1, 1], [0, 1]]}
+            stored = frames
+            frames, _, warning = screen(video, search_id, word, stored, everywhere, ask=False)
+            key = (search_id, 0)
+            if warning == PENDING and monotonic() - failed.get(key, -RETRY) >= RETRY:
+                recheck(video, search_id, word, everywhere)
+                frames, _, warning = screen(video, search_id, word, stored, everywhere, ask=False)
+            if warning:
+                note = warning if key not in failed else "not double-checked: the model on this Mac did not answer"
+        tracks = [t for t in follow(frames) if len(t) > 1]  # one picture alone is likely wrong
+        zones = []
+        for drawn in (z for z in store.zones() if z["camera"] == video.camera):
+            points, name = [tuple(p) for p in drawn["points"]], drawn["name"]
+            if len(points) == 2:
+                over = crossings(tracks, points)
+                text, marks = f"{len(over)} crossed {name}", [at / FPS for at, _, _ in over]
+            else:
+                there = occupied(frames, points, BRIDGE)
+                text = f"in {name} {_length(sum(b - a for a, b in there) / FPS)} of {_length(len(frames) / FPS)}"
+                marks = [a / FPS for a, _ in there]
+            zones.append({"name": name, "text": text, "marks": marks})
+        return {"word": word, "fps": FPS, "note": note, "zones": zones,
+                "tracks": [[[number, *box[:4]] for number, box in track] for track in tracks]}
+
     @app.get("/seen/{search_id}/{number}")
     async def seen(search_id: int, number: int, x: float, y: float, w: float, h: float):
         video = known_video(known_search(search_id)["video_id"])

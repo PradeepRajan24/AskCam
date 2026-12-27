@@ -4,7 +4,8 @@
 
 Indexing and asking need the model service: see `pod/README.md`.
 
-Find and count: pick a video, type what to look for, and optionally draw a line or area. It runs on the Mac
+Find and count: pick a video and type what to look for (several with commas). Boxes are drawn over the video as it
+plays, with a timeline to jump by. Optionally draw a line or area on the video. It runs on the Mac
 (Grounding DINO, downloaded on first use), about a second a picture at two pictures a second. Counts are
 approximate: check the clips.
 
