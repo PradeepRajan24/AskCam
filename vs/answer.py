@@ -119,7 +119,9 @@ def answer(store: Store, look, sift, screen, form: Form, question: str,
         spans = empty(there, len(frames)) if form.ask == "missing" else there
         long = [(a, b) for a, b in spans if (b - a) / FPS >= at_least]
         longest = _length(max((b - a for a, b in spans), default=0) / FPS)
-        if at_least and not long:
+        if form.ask == "missing" and not spans:
+            texts.append(f"{form.zone} was never without a {thing} on {when}.")
+        elif at_least and not long:
             texts.append(f"No stretch of {_length(at_least)} or more on {when}; longest {longest}.")
         elif form.ask == "missing":
             texts.append(f"{form.zone} had no {thing}: longest {longest}, {len(long)} such stretch(es), on {when}.")

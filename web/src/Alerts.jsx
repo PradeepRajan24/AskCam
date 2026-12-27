@@ -1,0 +1,80 @@
+import { useState } from 'react'
+import { api, useAction } from './api.js'
+import { Empty, Error_, Hits } from './bits.jsx'
+
+export default function Alerts({ zones, alerts, refresh, open, preset }) {
+  const areas = zones.filter((zone) => zone.points.length > 2)
+  const [form, setForm] = useState({ word: '', missing: false, zone: preset ?? '', minutes: 10 })
+  const action = useAction()
+  const set = (key) => (event) => setForm((old) => ({ ...old, [key]: event.target.value }))
+  const zone = areas.find((a) => String(a.id) === String(form.zone)) ?? areas[0]
+
+  return (
+    <div className="page">
+      <h1>Alerts</h1>
+      {areas.length === 0 ? (
+        <Empty title="An alert watches an area">
+          <p>Draw an area on a camera first, then say what should or should not be in it.</p>
+          <a className="button" href="#zones">Draw an area</a>
+        </Empty>
+      ) : (
+        <form
+          className="sentence"
+          onSubmit={(event) => {
+            event.preventDefault()
+            action.run(async () => {
+              await api('/monitors', { method: 'POST', body: { word: form.word.trim(), zone_id: zone.id, missing: form.missing, minutes: Number(form.minutes) } })
+              setForm((old) => ({ ...old, word: '' }))
+              await refresh()
+            })
+          }}
+        >
+          Alert me when
+          <input value={form.word} onChange={set('word')} placeholder="forklift" aria-label="Thing" required minLength={2} maxLength={40} />
+          <select value={form.missing ? 'out' : 'in'} onChange={(event) => setForm((old) => ({ ...old, missing: event.target.value === 'out' }))} aria-label="In or missing">
+            <option value="in">is in</option>
+            <option value="out">is missing from</option>
+          </select>
+          <select value={zone.id} onChange={set('zone')} aria-label="Area">
+            {areas.map((a) => <option key={a.id} value={a.id}>{a.name} on {a.camera}</option>)}
+          </select>
+          for
+          <input type="number" min="0.01" max="1440" step="any" value={form.minutes} onChange={set('minutes')} aria-label="Minutes" required />
+          minutes or more
+          <button disabled={action.busy}>Add alert</button>
+        </form>
+      )}
+      <Error_>{action.error}</Error_>
+
+      {alerts?.monitors.length > 0 && (
+        <>
+          <h2>Rules</h2>
+          <table>
+            <thead><tr><th>When</th><th>Camera</th><th>State</th><th /></tr></thead>
+            <tbody>
+              {alerts.monitors.map((m) => (
+                <tr key={m.id}>
+                  <td>{m.word} {m.missing ? 'is missing from' : 'is in'} {m.zone} for {m.minutes} min</td>
+                  <td>{m.camera}</td>
+                  <td>{m.note || 'Watching all its videos'}</td>
+                  <td>
+                    <button type="button" className="quiet" onClick={() => action.run(async () => { await api(`/monitors/${m.id}`, { method: 'DELETE' }); await refresh() })}>Remove</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h2>Raised ({alerts.hits.length})</h2>
+          {alerts.hits.length === 0 && <p className="hint">Nothing has set these rules off.</p>}
+          <Hits hits={alerts.hits} onOpen={open} />
+          {alerts.doubtful.length > 0 && (
+            <details>
+              <summary>Left out as probably something else ({alerts.doubtful.length})</summary>
+              <Hits hits={alerts.doubtful} onOpen={open} />
+            </details>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

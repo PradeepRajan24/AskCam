@@ -135,3 +135,10 @@ def test_an_unfinished_answer_says_more_is_coming_and_asking_again_does_not_rest
     assert ask(app)["pending"] is True
     queued.pop()()
     assert ask(app, again=True)["pending"] is False and queued == []
+
+
+def test_a_thing_that_never_left_is_said_in_plain_words(store, belt):
+    store.add_zone("belt cam", "bay", [[0, 0], [1, 0], [1, 1], [0, 1]])
+    app = client(store, finder=lambda path, word: [[0.4, 0.4, 0.2, 0.2, 0.9]],
+                 reader=lambda question, zones: Form("missing", "sack", "bay", None, None))
+    assert "bay was never without a sack on belt cam" in ask(app)["text"]

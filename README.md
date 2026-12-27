@@ -1,6 +1,11 @@
 # Video search
 
-    uv run python -m vs.web          # then open http://127.0.0.1:8080
+    (cd web && npm install && npm run build)   # once, and after changing the page
+    uv run python -m vs.web                    # then open http://127.0.0.1:8080
+
+The page is a React app in `web/` with four tabs: Search (video, things to find, Ask), Alerts, Zones and Videos.
+A video can be added as a file (copied into `data/uploads`) or by path (used where it is). Removing it never
+deletes a file you added by path. Scans can be stopped, and ones cut off by a restart carry on.
 
 Indexing and asking need the model service: see `pod/README.md`.
 
@@ -18,7 +23,7 @@ listed apart under "Probably something else"; in a trial it was right 21 times i
 Area times and alerts are checked too: a thing is left out only if two pictures of it are rejected.
 Alerts do this in the background.
 
-Alerts: draw an area, then ask to be told when a thing is in it, or missing from it, for some minutes. A new
+Alerts: draw an area in the Zones tab, then ask to be told when a thing is in it, or missing from it, for some minutes. A new
 monitor, and a new video on a monitored camera, are looked through by themselves.
 
 Tests: `uv run pytest`
