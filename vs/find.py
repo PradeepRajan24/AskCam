@@ -1,43 +1,42 @@
 """Find anything named in words, on the Mac. Slow (about a second a picture) but needs no pod."""
+import logging
 import math
 import subprocess
 import tempfile
 from pathlib import Path
 
-from vs.join import overlap
+from pod.find import load_detector
+from vs.worker_api import WorkerError, WorkerUnavailable
 
-REPO = "IDEA-Research/grounding-dino-base"
 FPS = 2
+BATCH = 8
 
 
 def load_finder():
-    import torch
     from PIL import Image
-    from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
 
-    device = "mps" if torch.backends.mps.is_available() else "cpu"
-    processor = AutoProcessor.from_pretrained(REPO)
-    model = AutoModelForZeroShotObjectDetection.from_pretrained(REPO, use_safetensors=True).to(device).eval()
+    detect = load_detector()
+    return lambda path, word: detect([Image.open(path).convert("RGB")], word)[0]
 
-    def find(path: Path, word: str) -> list:
-        image = Image.open(path).convert("RGB")
-        inputs = processor(images=image, text=f"{word}.", return_tensors="pt").to(device)
-        with torch.no_grad():
-            output = model(**inputs)
-        found = processor.post_process_grounded_object_detection(
-            output, inputs.input_ids, threshold=0.3, text_threshold=0.25, target_sizes=[image.size[::-1]])[0]
-        width, height = image.size
-        boxes = sorted(
-            ([x / width, y / height, (r - x) / width, (b - y) / height, score]
-             for (x, y, r, b), score in zip(found["boxes"].tolist(), found["scores"].tolist())),
-            key=lambda box: -box[4])
-        kept: list = []
-        for box in boxes:  # the same thing often gets two boxes
-            if all(overlap(box, other) < 0.5 for other in kept):
-                kept.append([round(v, 4) for v in box])
-        return kept
 
-    return find
+def pod_first(worker, load=load_finder):
+    """A finder that uses the pod while it answers, and the Mac's own model when it does not."""
+    local: list = []
+
+    def here(path: Path, word: str) -> list:
+        if not local:
+            local.append(load())
+        return local[0](path, word)
+
+    def many(paths: list, word: str) -> list:
+        try:
+            return worker.find([path.read_bytes() for path in paths], word)
+        except (WorkerUnavailable, WorkerError) as error:
+            logging.warning("Looking on this Mac, the pod did not answer: %s", error)
+            return [here(path, word) for path in paths]
+
+    here.many = many
+    return here
 
 
 def frame(video: Path, at: float, out: Path, box=None, mark=None) -> Path:
@@ -65,7 +64,7 @@ def scan(video, word: str, finder, progress) -> None:
         total = len(pictures) or math.ceil(video.duration_s * FPS)
         frames: list = []
         progress(frames, total)
-        for number, picture in enumerate(pictures, 1):
-            frames.append(finder(picture, word))
-            if number % 20 == 0 or number == len(pictures):
-                progress(frames, total)
+        many = getattr(finder, "many", lambda batch, word: [finder(picture, word) for picture in batch])
+        for start in range(0, len(pictures), BATCH):
+            frames.extend(many(pictures[start:start + BATCH], word))
+            progress(frames, total)

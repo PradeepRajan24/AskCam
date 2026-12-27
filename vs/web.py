@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from vs.find import pod_first
 from vs.answer import answer
 from vs.count import add_routes
 from vs.form import NoModel, looks_like, read_question
@@ -128,7 +129,9 @@ def main():
     embed = load_embedder() if WEIGHTS.exists() else None
     if embed is None:
         print(f"No {WEIGHTS}: person matching is off")
-    uvicorn.run(create_app(Store(Path("data")), HttpWorker(), embed, reader=read_question, checker=looks_like), host="127.0.0.1", port=8080)
+    worker = HttpWorker()
+    app = create_app(Store(Path("data")), worker, embed, finder=pod_first(worker), reader=read_question, checker=looks_like)
+    uvicorn.run(app, host="127.0.0.1", port=8080)
 
 
 if __name__ == "__main__":

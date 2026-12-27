@@ -12,8 +12,10 @@ from typing import Literal
 
 import numpy as np
 from fastapi import FastAPI, Form, HTTPException, UploadFile
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, confloat, field_validator, model_validator
 
+from pod.find import load_detector
 from pod.tracks import Detection, build_tracks, to_verdict, with_tracker, zoomed
 
 SAMPLE_FPS = 4
@@ -96,6 +98,9 @@ class CheckIn(BaseModel):
 
 class Models:
     def __init__(self):
+        self.detector_by_name = None
+        if os.environ.get("FIND_ONLY"):  # finding named things needs one small model and any card
+            return
         import torch
         from rfdetr import RFDETRLarge
         from rfdetr.assets.coco_classes import COCO_CLASSES
@@ -112,6 +117,10 @@ class Models:
         self.vlm = AutoModelForImageTextToText.from_pretrained(vlm, dtype="auto").to("cuda").eval()
         self.vlm_processor = AutoProcessor.from_pretrained(vlm)
         self.vlm_processor.tokenizer.padding_side = "left"  # so every reply in a batch starts at the same place
+
+    def find(self, images, word: str) -> list:
+        self.detector_by_name = self.detector_by_name or load_detector()
+        return self.detector_by_name(images, word)
 
     def frames(self, path: Path):
         import cv2
@@ -225,6 +234,16 @@ def create_app(models) -> FastAPI:
             }
             for t in tracks
         ]
+
+    @app.post("/find")
+    def find(pictures: list[UploadFile], word: str = Form(min_length=1, max_length=80)):
+        if len(pictures) > 16:
+            raise HTTPException(422, "At most 16 pictures at once")
+        try:
+            images = [Image.open(picture.file).convert("RGB") for picture in pictures]
+        except UnidentifiedImageError as error:
+            raise HTTPException(422, "Not a picture") from error
+        return {"boxes": models.find(images, word)}
 
     @app.post("/embed_text")
     def embed_text(body: TextIn):

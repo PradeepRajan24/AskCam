@@ -58,7 +58,7 @@ class HttpWorker:
         self.retry_wait = 2.0
 
     def _send(self, path: str, **kwargs) -> httpx.Response:
-        tries = 1 if path == "/index" else 3  # sending a video again would repeat many minutes of paid work
+        tries = 1 if path in ("/index", "/find") else 3  # never repeat a video upload; /find has the Mac to fall back on
         for attempt in range(1, tries + 1):
             try:
                 return self.client.post(path, **kwargs)
@@ -103,6 +103,10 @@ class HttpWorker:
         for key in ("start", "end"):
             row[key] = datetime.fromisoformat(row[key]) if row.get(key) else None
         return Plan(**row)
+
+    def find(self, pictures: list[bytes], word: str) -> list:
+        files = [("pictures", (f"{n}.jpg", picture, "image/jpeg")) for n, picture in enumerate(pictures)]
+        return self._post("/find", files=files, data={"word": word})["boxes"]
 
     def check(self, crop_sets: list[list[bytes]], condition: str) -> list[Verdict]:
         items = [[base64.b64encode(c).decode() for c in crops] for crops in crop_sets]

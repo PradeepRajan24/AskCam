@@ -7,6 +7,8 @@
 4. On the Mac, leave this running: `ssh -N -L 8765:127.0.0.1:8000 root@<host>`
 5. When finished, stop and **delete** the pod so nothing keeps billing or keeps data.
 
+For Find and count only, `FIND_ONLY=1 python -m pod.server` loads just the detector and fits a 24 GB card. Copy no weights; `pip install transformers==5.27.1 fastapi uvicorn python-multipart pillow numpy` is enough. The app uses it whenever the tunnel is up and looks on the Mac otherwise.
+
 To only index videos, `INDEX_ONLY=1 python -m pod.server` skips the checking model and fits a 48 GB card.
 
 Model weights download on first start. Uploaded video is removed after each request.

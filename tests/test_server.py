@@ -187,3 +187,11 @@ def test_a_dropped_video_upload_is_not_sent_again(video_file):
     with pytest.raises(WorkerUnavailable):
         flaky(9, seen).index(video_file)
     assert seen == ["/index"]
+
+
+def test_the_pod_finds_a_named_thing_in_several_pictures_at_once(tmp_path):
+    models = FakeModels()
+    models.find = lambda images, word: [[[0.1, 0.2, 0.3, 0.4, 0.9]] if word == "box" else [] for _ in images]
+    picture = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(picture, format="JPEG")
+    assert worker(models).find([picture.getvalue()] * 2, "box") == [[[0.1, 0.2, 0.3, 0.4, 0.9]]] * 2
