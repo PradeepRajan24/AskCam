@@ -3,13 +3,13 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from vs.count import add_routes
 from vs.index import index_video
 from vs.media import BadVideo, cut_clip
-from vs.query import Hit, ask, empty_seats, similar
+from vs.query import Hit, ask, similar
 from vs.seats import Empty, seats_for
 from vs.reid import WEIGHTS, load_embedder
 from vs.store import Store
@@ -26,11 +26,6 @@ class VideoIn(BaseModel):
 
 class QuestionIn(BaseModel):
     question: str
-
-
-class MonitorIn(BaseModel):
-    camera: str
-    minutes: float = Field(gt=0, le=24 * 60)
 
 
 def _span(span: Empty) -> dict:
@@ -69,6 +64,8 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None) 
             raise HTTPException(404, "Track not found")
         return track
 
+    watch = add_routes(app, store, finder, run)
+
     # ponytail: async handlers run one at a time, which keeps one SQLite connection safe for a single user
     @app.get("/")
     async def page():
@@ -80,6 +77,7 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None) 
             video = store.add_video(Path(body.path).expanduser(), body.camera.strip(), body.started_at)
         except BadVideo as error:
             raise HTTPException(400, str(error)) from error
+        watch(video.camera)
         if not video.indexed:
             index_video(store, worker, video.id, embed=embed)
         return {"people_and_vehicles": len(store.tracks([video.id]))}
@@ -104,31 +102,12 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None) 
         path = cut_clip(video, start, end, store.data_dir / "clips", f"{video.id[:12]}-{seat}-{start}-{end}", box)
         return FileResponse(path, media_type="video/mp4")
 
-    @app.post("/monitors")
-    async def add_monitor(body: MonitorIn):
-        return {"id": store.add_monitor(body.camera.strip(), body.minutes)}
-
-    @app.delete("/monitors/{monitor_id}")
-    async def remove_monitor(monitor_id: int):
-        store.remove_monitor(monitor_id)
-        return {}
-
-    # ponytail: alerts are worked out from the stored tracks on every read; keep a table once something sends them
-    @app.get("/alerts")
-    async def alerts():
-        monitors = store.monitors()
-        spans = [s for _, camera, minutes in monitors
-                 for s in empty_seats(store, store.videos(camera, indexed=True), minutes * 60)[0]]
-        return {"monitors": [{"id": i, "camera": c, "minutes": m} for i, c, m in monitors],
-                "hits": [_span(s) for s in spans]}
-
     @app.get("/clips/{track_id}")
     async def clip(track_id: str):
         track = known_track(track_id)
         path = cut_clip(store.video(track.video_id), track.start_s, track.end_s, store.data_dir / "clips", track.id)
         return FileResponse(path, media_type="video/mp4")
 
-    add_routes(app, store, finder, run)
     return app
 
 

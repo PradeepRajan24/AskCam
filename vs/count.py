@@ -1,5 +1,6 @@
 """Scan routes and zone answers for the web app."""
 import logging
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
@@ -22,9 +23,23 @@ class ZoneIn(BaseModel):
     points: list[tuple[confloat(ge=0, le=1), confloat(ge=0, le=1)]] = Field(min_length=2, max_length=20)
 
 
+WORD = Field(min_length=2, max_length=40, pattern=r"^[\w \-']+$")
+
+
 class SearchIn(BaseModel):
     video_id: str
-    word: str = Field(min_length=2, max_length=40, pattern=r"^[\w \-']+$")
+    word: str = WORD
+
+
+class MonitorIn(BaseModel):
+    word: str = WORD
+    zone_id: int
+    missing: bool
+    minutes: float = Field(gt=0, le=24 * 60)
+
+
+def _plain(word: str) -> str:
+    return " ".join(word.lower().split())
 
 
 def _length(seconds: float) -> str:
@@ -32,7 +47,26 @@ def _length(seconds: float) -> str:
     return f"{minutes}m{seconds:02d}s" if minutes else f"{seconds}s"
 
 
-def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> None:
+def _hit(video, label: str, first: int, last: int, poster: str = "") -> dict:
+    """Pictures first to last of a video, as a card with a clip."""
+    start, end = first // FPS, max(last // FPS, first // FPS + 1)
+    return {"label": label, "camera": video.camera, "clip": f"/moment/{video.id}/{start}/{end}", "poster": poster,
+            "at": (video.started_at + timedelta(seconds=start)).isoformat(timespec="seconds")}
+
+
+def _note(waiting: list[dict | None]) -> str:
+    """What a monitor has not been able to check."""
+    if not waiting:
+        return ""
+    count = f"{len(waiting)} video{'s' if len(waiting) > 1 else ''}"
+    if any(s is None or s["status"] == "failed" for s in waiting):
+        return f"{count} not checked: a scan failed or stopped, press Look to retry"
+    total, done = sum(s["total"] for s in waiting), sum(s["done"] for s in waiting)
+    return f"{count} still being looked through{f' ({round(100 * done / total)}%)' if total else ''}"
+
+
+def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> Callable[[str], None]:
+    """Adds the routes; returns what to call when a camera gets a new video."""
     app.state.finder = finder
     # one scan at a time: the model needs the whole machine
     run = run or ThreadPoolExecutor(max_workers=1).submit
@@ -48,6 +82,20 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> None:
         except Exception:
             logging.exception("Scan %s failed", search_id)
             writer.finish_search(search_id, "failed")
+
+    def look(video, word: str) -> int:
+        """Start scanning, unless this video was or is being looked through for this word."""
+        search = store.add_search(video.id, word)
+        if search["status"] == "new":
+            store.finish_search(search["id"], "running")
+            run(lambda: job(search["id"], video, word))
+        return search["id"]
+
+    def watch(camera: str) -> None:
+        zones = {z["id"] for z in store.zones() if z["camera"] == camera}
+        for word in {m["word"] for m in store.monitors() if m["zone_id"] in zones}:
+            for video in store.videos(camera):
+                look(video, word)
 
     def known_video(video_id: str):
         video = store.video(video_id)
@@ -81,6 +129,46 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> None:
     async def add_zone(body: ZoneIn):
         return {"id": store.add_zone(body.camera.strip(), body.name.strip(), body.points)}
 
+    @app.post("/monitors")
+    async def add_monitor(body: MonitorIn):
+        area = next((z for z in store.zones() if z["id"] == body.zone_id), None)
+        if not area:
+            raise HTTPException(404, "Zone not found")
+        if len(area["points"]) < 3:
+            raise HTTPException(400, "Draw an area (3 or more points); a line has no inside.")
+        monitor = store.add_monitor(_plain(body.word), area["id"], body.missing, body.minutes)
+        watch(area["camera"])
+        return {"id": monitor}
+
+    @app.delete("/monitors/{monitor_id}")
+    async def remove_monitor(monitor_id: int):
+        store.remove_monitor(monitor_id)
+        return {}
+
+    # ponytail: alerts are worked out from the stored scans on every read; keep a table once something sends them
+    @app.get("/alerts")
+    async def alerts():
+        zones = {z["id"]: z for z in store.zones()}
+        searches = {(s["video_id"], s["word"]): s for s in store.searches()}
+        monitors, hits = [], []
+        for monitor in store.monitors():
+            area, word = zones[monitor["zone_id"]], monitor["word"]
+            state = f"missing from {area['name']}" if monitor["missing"] else f"in {area['name']}"
+            waiting = []
+            for video in store.videos(area["camera"]):
+                search = searches.get((video.id, word))
+                if not search or search["status"] != "done":
+                    waiting.append(search)
+                    continue
+                frames = store.search_frames(search["id"])
+                spans = occupied(frames, [tuple(p) for p in area["points"]], BRIDGE)
+                if monitor["missing"]:
+                    spans = empty(spans, len(frames))
+                hits += [_hit(video, f"{word} {state} for {_length((b - a) / FPS)}", a, b)
+                         for a, b in spans if (b - a) / FPS >= monitor["minutes"] * 60]
+            monitors.append(monitor | {"zone": area["name"], "camera": area["camera"], "note": _note(waiting)})
+        return {"monitors": monitors, "hits": hits[:SHOW]}
+
     @app.delete("/zones/{zone_id}")
     async def remove_zone(zone_id: int):
         store.remove_zone(zone_id)
@@ -88,13 +176,7 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> None:
 
     @app.post("/searches")
     async def start(body: SearchIn):
-        video = known_video(body.video_id)
-        word = " ".join(body.word.lower().split())
-        search = store.add_search(video.id, word)
-        if search["status"] == "new":
-            store.finish_search(search["id"], "running")
-            run(lambda: job(search["id"], video, word))
-        return {"id": search["id"]}
+        return {"id": look(known_video(body.video_id), _plain(body.word))}
 
     @app.get("/searches")
     async def searches():
@@ -107,19 +189,12 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> None:
         frames = store.search_frames(search_id)
         tracks = follow(frames)
 
-        def hit(label: str, first: int, last: int, shown: int | None = None, box=None):
-            start, end = first // FPS, max(last // FPS, first // FPS + 1)
-            poster = ""
-            if box:
-                poster = f"/seen/{search_id}/{shown}?x={box[0]}&y={box[1]}&w={box[2]}&h={box[3]}"
-            return {"label": label, "camera": video.camera, "clip": f"/moment/{video.id}/{start}/{end}", "poster": poster,
-                    "at": (video.started_at + timedelta(seconds=start)).isoformat(timespec="seconds")}
-
         def thing(n: int, label: str, at: int | None = None):
             track = tracks[n]
             number, box = next((p for p in track if at is None or p[0] >= at), track[-1])
             middle = at if at is not None else number
-            return hit(label, max(middle - 4, 0), middle + 4, number, box)
+            poster = f"/seen/{search_id}/{number}?x={box[0]}&y={box[1]}&w={box[2]}&h={box[3]}"
+            return _hit(video, label, max(middle - 4, 0), middle + 4, poster)
 
         if zone is None:
             seen = [n for n, t in enumerate(tracks) if len(t) >= 4]
@@ -142,9 +217,9 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> None:
                 longest = max(gaps, key=lambda g: g[1] - g[0], default=(0, 0))
                 text = (f"{word} in {name}: {_length(sum(b - a for a, b in there) / FPS)} of "
                         f"{_length(len(frames) / FPS)}; longest empty stretch {_length((longest[1] - longest[0]) / FPS)}.")
-                hits = [hit(f"{word} in {name} for {_length((b - a) / FPS)}", a, b) for a, b in there]
+                hits = [_hit(video, f"{word} in {name} for {_length((b - a) / FPS)}", a, b) for a, b in there]
                 if gaps:
-                    hits.insert(0, hit(f"empty for {_length((longest[1] - longest[0]) / FPS)}", *longest))
+                    hits.insert(0, _hit(video, f"empty for {_length((longest[1] - longest[0]) / FPS)}", *longest))
         if search["status"] != "done":
             text = f"Not finished ({search['done']} of {search['total']} pictures), so this covers only the start. {text}"
         return {"text": text, "hits": hits[:SHOW]}
@@ -164,3 +239,5 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> None:
             raise HTTPException(404, "Footage not found")
         path = cut_clip(video, start, end, store.data_dir / "clips", f"{video.id[:12]}-t{start}-{end}")
         return FileResponse(path, media_type="video/mp4")
+
+    return watch

@@ -8,6 +8,9 @@ Find and count: pick a video, type what to look for, and optionally draw a line 
 (Grounding DINO, downloaded on first use), about a second a picture at two pictures a second. Counts are
 approximate: check the clips.
 
+Alerts: draw an area, then ask to be told when a thing is in it, or missing from it, for some minutes. A new
+monitor, and a new video on a monitored camera, are looked through by themselves.
+
 Tests: `uv run pytest`
 
 Measure: `uv run python -m eval.score missed LABELS.json VIDEO_ID` and

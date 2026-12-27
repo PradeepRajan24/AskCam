@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS tracks(
   id TEXT PRIMARY KEY, video_id TEXT NOT NULL REFERENCES videos(id), label TEXT NOT NULL,
   start_s REAL NOT NULL, end_s REAL NOT NULL, crops TEXT NOT NULL, image_vec BLOB NOT NULL,
   boxes TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS monitors(id INTEGER PRIMARY KEY, camera TEXT NOT NULL, minutes REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS zone_monitors(
+  id INTEGER PRIMARY KEY, word TEXT NOT NULL, zone_id INTEGER NOT NULL, missing INTEGER NOT NULL, minutes REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS zones(id INTEGER PRIMARY KEY, camera TEXT NOT NULL, name TEXT NOT NULL, points TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS searches(
   id INTEGER PRIMARY KEY, video_id TEXT NOT NULL, word TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new',
@@ -127,16 +128,18 @@ class Store:
         row = self.db.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
         return self._track(row) if row else None
 
-    def add_monitor(self, camera: str, minutes: float) -> int:
+    def add_monitor(self, word: str, zone_id: int, missing: bool, minutes: float) -> int:
         with self.db:
-            return self.db.execute("INSERT INTO monitors(camera, minutes) VALUES(?,?)", (camera, minutes)).lastrowid
+            return self.db.execute("INSERT INTO zone_monitors(word, zone_id, missing, minutes) VALUES(?,?,?,?)",
+                                   (word, zone_id, missing, minutes)).lastrowid
 
-    def monitors(self) -> list[tuple[int, str, float]]:
-        return self.db.execute("SELECT id, camera, minutes FROM monitors ORDER BY id").fetchall()
+    def monitors(self) -> list[dict]:
+        rows = self.db.execute("SELECT id, word, zone_id, missing, minutes FROM zone_monitors ORDER BY id")
+        return [{"id": i, "word": w, "zone_id": z, "missing": bool(m), "minutes": n} for i, w, z, m, n in rows]
 
     def remove_monitor(self, monitor_id: int) -> None:
         with self.db:
-            self.db.execute("DELETE FROM monitors WHERE id = ?", (monitor_id,))
+            self.db.execute("DELETE FROM zone_monitors WHERE id = ?", (monitor_id,))
 
     def save_query(self, question: str, plan: Plan) -> str:
         query_id = uuid.uuid4().hex
@@ -184,6 +187,7 @@ class Store:
     def remove_zone(self, zone_id: int) -> None:
         with self.db:
             self.db.execute("DELETE FROM zones WHERE id = ?", (zone_id,))
+            self.db.execute("DELETE FROM zone_monitors WHERE zone_id = ?", (zone_id,))
 
     def add_search(self, video_id: str, word: str) -> dict:
         """The search for this word in this video; a failed one starts over."""

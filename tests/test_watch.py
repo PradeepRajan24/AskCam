@@ -69,20 +69,3 @@ def test_empty_seat_clip_plays_the_empty_stretch(store, tmp_path):
 
 def test_unknown_footage_is_404(store):
     assert client(store).get("/footage/nope/0/5/1").status_code == 404
-
-
-def test_a_monitor_raises_an_alert_until_it_is_deleted(store, tmp_path):
-    office(store, tmp_path)
-    app = client(store)
-    monitor = app.post("/monitors", json={"camera": "door", "minutes": 8 / 60}).json()["id"]
-    [alert] = app.get("/alerts").json()["hits"]
-    assert alert["label"] == "seat 1 empty for 10s"
-    app.delete(f"/monitors/{monitor}")
-    assert app.get("/alerts").json() == {"monitors": [], "hits": []}
-
-
-def test_a_monitor_only_watches_its_camera(store, tmp_path):
-    office(store, tmp_path)
-    app = client(store)
-    app.post("/monitors", json={"camera": "yard", "minutes": 8 / 60})
-    assert app.get("/alerts").json()["hits"] == []

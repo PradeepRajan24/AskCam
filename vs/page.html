@@ -18,21 +18,13 @@
   <button>Add video</button>
 </form>
 <form id="ask">
-  <input name="question" placeholder="Did anyone walk past my office?" aria-label="Question" required size="60">
+  <input name="question" placeholder="Was anyone here after 6pm?" aria-label="Question" required size="60">
   <button>Ask</button>
 </form>
-<form id="watch">
-  <span>Alert me when a seat is empty for</span>
-  <input name="minutes" type="number" min="0.1" step="any" value="10" aria-label="Minutes" required size="4">
-  <span>minutes on camera</span>
-  <input name="camera" placeholder="Camera name" aria-label="Camera to watch" required>
-  <button>Add monitor</button>
-</form>
-<div id="monitors"></div>
 <h2>Find and count</h2>
 <form id="count">
   <select name="video" aria-label="Video" required></select>
-  <input name="word" placeholder="what to look for: sack, forklift, bag" aria-label="What to look for" required size="34">
+  <input name="word" placeholder="what to look for, in a word or two" aria-label="What to look for" required size="34">
   <button>Look</button>
 </form>
 <div id="searches"></div>
@@ -44,6 +36,19 @@
   <button type="button" id="clear">Clear points</button>
 </form>
 <div id="zones"></div>
+<h2>Alerts</h2>
+<form id="watch">
+  <span>Alert me when</span>
+  <input name="word" placeholder="thing" aria-label="Thing to watch" required size="14">
+  <select name="missing" aria-label="In or missing"><option value="">is in</option><option value="1">is missing from</option></select>
+  <select name="zone" aria-label="Area" required></select>
+  <span>for</span>
+  <input name="minutes" type="number" min="0.1" step="any" value="10" aria-label="Minutes" required size="4">
+  <span>minutes</span>
+  <button>Add monitor</button>
+</form>
+<div id="monitors"></div>
+<div id="alerts"></div>
 <p id="status" role="status"></p>
 <div id="results"></div>
 <script>
@@ -64,7 +69,7 @@ function el(tag, text) {
   return node;
 }
 
-function show(title, hits, note) {
+function show(title, hits, note, into = results) {
   if (!hits.length) return;
   const grid = el('div');
   grid.className = 'grid';
@@ -89,14 +94,18 @@ function show(title, hits, note) {
     }
     grid.append(card);
   }
-  results.append(el('h2', title), grid);
+  into.append(el('h2', title), grid);
 }
 
+let shown = '';
 async function alerts() {
-  const data = await (await fetch('/alerts')).json();
-  const list = document.getElementById('monitors');
-  list.replaceChildren(...data.monitors.map((monitor) => {
-    const row = el('p', `Watching ${monitor.camera} for seats empty ${monitor.minutes} minutes or more. `);
+  const data = await get('/alerts'), now = JSON.stringify(data);
+  if (now === shown) return;  // redrawing would stop a clip that is playing
+  shown = now;
+  document.getElementById('monitors').replaceChildren(...data.monitors.map((monitor) => {
+    const state = monitor.missing ? 'is missing from' : 'is in';
+    const note = monitor.note ? ` (${monitor.note})` : '';
+    const row = el('p', `${monitor.camera}: ${monitor.word} ${state} ${monitor.zone} for ${monitor.minutes} minutes or more${note}. `);
     const button = el('button', 'Remove');
     button.onclick = async () => {
       await fetch(`/monitors/${monitor.id}`, {method: 'DELETE'});
@@ -105,19 +114,21 @@ async function alerts() {
     row.append(button);
     return row;
   }));
-  results.replaceChildren();
-  show(`Alerts (${data.hits.length})`, data.hits, '');
+  const list = document.getElementById('alerts');
+  list.replaceChildren();
+  show(`Raised (${data.hits.length})`, data.hits, '', list);
 }
 
 document.getElementById('watch').onsubmit = async (event) => {
   event.preventDefault();
   const form = Object.fromEntries(new FormData(event.target));
-  if (await call('/monitors', {camera: form.camera, minutes: Number(form.minutes)})) {
+  const body = {word: form.word, zone_id: Number(form.zone), missing: Boolean(form.missing), minutes: Number(form.minutes)};
+  if (await call('/monitors', body)) {
     status.textContent = '';
+    await loadSearches();
     await alerts();
   }
 };
-alerts();
 
 document.getElementById('add').onsubmit = async (event) => {
   event.preventDefault();
@@ -183,8 +194,14 @@ async function loadZones() {
     row.append(button);
     return row;
   }));
+  const areas = zones.filter((z) => z.points.length > 2);
+  const select = document.querySelector('#watch [name=zone]'), before = select.value;
+  select.replaceChildren(...(areas.length ? areas.map((z) => new Option(`${z.camera}: ${z.name}`, z.id))
+    : [new Option('draw an area first', '')]));
+  if (areas.some((z) => String(z.id) === before)) select.value = before;
   paint();
   await loadSearches();
+  await alerts();
 }
 
 async function loadSearches() {
@@ -195,7 +212,7 @@ async function loadSearches() {
       : search.total ? `${Math.round(100 * search.done / search.total)}% looked through` : 'starting';
     const row = el('p', `${search.word}: ${progress} `);
     for (const zone of [null, ...here]) {
-      const button = el('button', zone ? `In/over ${zone.name}` : 'Show all');
+      const button = el('button', zone ? `Count for ${zone.name}` : 'Show all');
       button.onclick = async () => {
         const data = await call(`/searches/${search.id}${zone ? `?zone=${zone.id}` : ''}`);
         if (!data) return;
@@ -238,5 +255,5 @@ document.getElementById('zone').onsubmit = async (event) => {
   }
 };
 loadVideos();
-setInterval(loadSearches, 5000);
+setInterval(() => { loadSearches(); alerts(); }, 5000);
 </script>

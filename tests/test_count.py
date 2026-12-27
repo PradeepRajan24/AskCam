@@ -98,3 +98,59 @@ def test_a_picture_to_draw_on(app):
     assert app.get(f"/frame/{app.video}?at=1").headers["content-type"] == "image/jpeg"
     assert app.get("/frame/nope").status_code == 404
     assert [v["camera"] for v in app.get("/videos").json()["videos"]] == ["belt cam"]
+
+
+LEFT = [[0, 0], [0.45, 0], [0.45, 1], [0, 1]]
+
+
+def monitor(app, minutes, missing, word="sack", points=LEFT, camera="belt cam"):
+    area = zone(app, points, name="loading", camera=camera).json()["id"]
+    return app.post("/monitors", json={"word": word, "zone_id": area, "missing": missing, "minutes": minutes})
+
+
+@pytest.mark.parametrize("missing, minutes, labels", [
+    (True, 0.1, ["sack missing from loading for 8s"]),
+    (True, 0.5, []),
+    (False, 0.02, ["sack in loading for 2s"]),
+    (False, 0.05, []),
+], ids=["missing_long_enough", "missing_too_short", "there_long_enough", "there_too_short"])
+def test_a_monitor_on_any_thing_alerts_on_time_in_or_missing_from_an_area(app, missing, minutes, labels):
+    monitor(app, minutes, missing)
+    hits = app.get("/alerts").json()["hits"]
+    assert [h["label"] for h in hits] == labels
+    assert all(app.get(h["clip"]).headers["content-type"] == "video/mp4" for h in hits)
+
+
+def test_a_new_monitor_looks_through_the_cameras_videos_by_itself(app):
+    monitor(app, 0.1, True, word=" Sack ")
+    [search] = app.get("/searches").json()["searches"]
+    [watching] = app.get("/alerts").json()["monitors"]
+    assert (search["word"], search["status"]) == ("sack", "done")
+    assert (watching["word"], watching["zone"], watching["camera"], watching["note"]) == ("sack", "loading", "belt cam", "")
+
+
+def test_a_video_added_later_is_looked_through_without_the_pod(app, tmp_path):
+    monitor(app, 0.1, True)
+    later = make_video(tmp_path / "later.mp4", seconds=11)
+    app.post("/videos", json={"path": str(later), "camera": "belt cam", "started_at": "2026-12-25T09:00:00"})
+    assert len(app.get("/alerts").json()["hits"]) == 2
+
+
+def test_a_monitor_says_when_it_could_not_look(app):
+    app.app.state.finder = lambda path, word: 1 / 0
+    monitor(app, 0.1, True)
+    data = app.get("/alerts").json()
+    assert data["hits"] == [] and "failed" in data["monitors"][0]["note"]
+
+
+def test_removing_a_monitor_or_its_zone_stops_the_alerts(app):
+    first = monitor(app, 0.1, True).json()["id"]
+    app.delete(f"/monitors/{first}")
+    monitor(app, 0.1, True)
+    app.delete(f"/zones/{app.get('/zones').json()['zones'][-1]['id']}")
+    assert app.get("/alerts").json() == {"monitors": [], "hits": []}
+
+
+def test_a_monitor_needs_an_area_not_a_line(app):
+    assert monitor(app, 1, True, points=[[0.5, 0], [0.5, 1]]).status_code == 400
+    assert app.post("/monitors", json={"word": "sack", "zone_id": 99, "missing": True, "minutes": 1}).status_code == 404
