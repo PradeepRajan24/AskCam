@@ -228,7 +228,7 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> tuple[Calla
     @app.get("/seen/{search_id}/{number}")
     async def seen(search_id: int, number: int, x: float, y: float, w: float, h: float):
         video = known_video(known_search(search_id)["video_id"])
-        if not (0 <= number <= video.duration_s * FPS and all(0 <= v <= 1 for v in (x, y, w, h))):
+        if not (0 <= number <= video.duration_s * FPS and all(-0.01 <= v <= 1.01 for v in (x, y, w, h))):
             raise HTTPException(404, "Picture not found")
         out = store.data_dir / "frames" / f"{video.id[:12]}-{number}-{x}-{y}-{w}-{h}.jpg"
         return FileResponse(frame(video.path, number / FPS, out, (x, y, w, h)))

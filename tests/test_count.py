@@ -154,3 +154,10 @@ def test_removing_a_monitor_or_its_zone_stops_the_alerts(app):
 def test_a_monitor_needs_an_area_not_a_line(app):
     assert monitor(app, 1, True, points=[[0.5, 0], [0.5, 1]]).status_code == 400
     assert app.post("/monitors", json={"word": "sack", "zone_id": 99, "missing": True, "minutes": 1}).status_code == 404
+
+
+@pytest.mark.parametrize("box, status", [
+    ("x=0.2&y=-0.0002&w=0.3&h=0.25", 200), ("x=0.0001&y=-0.0001&w=1.0001&h=1.0", 200), ("x=0.2&y=-0.5&w=0.3&h=0.3", 404),
+], ids=["a_hair_above_the_frame", "a_hair_wider_than_the_frame", "far_outside"])
+def test_a_thing_at_the_edge_of_the_frame_still_has_a_picture(app, box, status):
+    assert app.get(f"/seen/{scan(app)}/0?{box}").status_code == status
