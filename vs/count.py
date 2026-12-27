@@ -340,7 +340,8 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
         video = known_video(known_search(search_id)["video_id"])
         if not (0 <= number <= video.duration_s * FPS and all(-0.01 <= v <= 1.01 for v in (x, y, w, h))):
             raise HTTPException(404, "Picture not found")
-        return FileResponse(cut(video, number, (x, y, w, h)))
+        out = store.data_dir / "frames" / f"{video.id[:12]}-{number}-{x}-{y}-{w}-{h}-marked.jpg"
+        return FileResponse(out if out.exists() else frame(video.path, number / FPS, out, mark=(x, y, w, h)))
 
     @app.get("/moment/{video_id}/{start}/{end}")
     async def moment(video_id: str, start: int, end: int):

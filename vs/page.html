@@ -6,21 +6,21 @@
   input, button { font: inherit; padding: .4rem; }
   form { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; }
-  video { width: 100%; }
+  video { width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #000; }
+  .grid p { margin: .3rem 0 0; }
+  .grid small { color: #555; display: block; }
+  #answer { font-size: 1.2rem; }
+  summary { cursor: pointer; margin: 1rem 0; }
   canvas { max-width: 100%; border: 1px solid #999; cursor: crosshair; }
   select { font: inherit; padding: .4rem; }
 </style>
 <h1>Video search</h1>
-<form id="add">
-  <input name="path" placeholder="/path/to/video.mp4" aria-label="Video file path" required size="36">
-  <input name="camera" placeholder="Camera name" aria-label="Camera name" required>
-  <input name="started_at" type="datetime-local" step="1" aria-label="Recording start" required>
-  <button>Add video</button>
-</form>
 <form id="ask">
   <input name="question" placeholder="Was anyone here after 6pm?" aria-label="Question" required size="60">
   <button>Ask</button>
 </form>
+<p id="status" role="status"></p>
+<div id="results"></div>
 <h2>Find and count</h2>
 <form id="count">
   <select name="video" aria-label="Video" required></select>
@@ -49,8 +49,14 @@
 </form>
 <div id="monitors"></div>
 <div id="alerts"></div>
-<p id="status" role="status"></p>
-<div id="results"></div>
+<details><summary>Add a video</summary>
+<form id="add">
+  <input name="path" placeholder="/path/to/video.mp4" aria-label="Video file path" required size="36">
+  <input name="camera" placeholder="Camera name" aria-label="Camera name" required>
+  <input name="started_at" type="datetime-local" step="1" aria-label="Recording start" required>
+  <button>Add video</button>
+</form>
+</details>
 <script>
 const status = document.getElementById('status'), results = document.getElementById('results');
 
@@ -69,7 +75,15 @@ function el(tag, text) {
   return node;
 }
 
-function show(title, hits, note, into = results) {
+function answer(text) {
+  const line = el('p', text), clear = el('button', 'Clear results');
+  line.id = 'answer';
+  clear.onclick = () => results.replaceChildren();
+  results.replaceChildren(line, clear);
+  results.scrollIntoView({behavior: 'smooth'});
+}
+
+function show(title, hits, note, into = results, folded = false) {
   if (!hits.length) return;
   const grid = el('div');
   grid.className = 'grid';
@@ -80,21 +94,25 @@ function show(title, hits, note, into = results) {
     video.src = hit.clip;
     if (hit.poster) video.poster = hit.poster;
     const match = hit.match === 'unsure' ? ' (unsure: several people look like this)' : hit.match ? ` (${hit.match} match)` : note;
-    card.append(video, el('p', `${hit.camera}, ${hit.at.replace('T', ' ')}, ${hit.label}${match}`));
+    const about = el('p', `${hit.label}${match}`);
+    about.append(el('small', `${hit.camera}, ${hit.at.replace('T', ' ')}`));
+    card.append(video, about);
     if (hit.track_id && hit.label === 'person') {
       const button = el('button', 'Find this person');
       button.onclick = async () => {
         const data = await call(`/similar/${hit.track_id}`);
         if (!data) return;
-        results.replaceChildren();
-        show('Possible matches', data.hits, '');
-        if (!data.hits.length) status.textContent = 'Not found in the indexed footage.';
+        answer(data.hits.length ? 'Possible matches' : 'Not found in the indexed footage.');
+        show('Matches', data.hits, '');
       };
       card.append(button);
     }
     grid.append(card);
   }
-  into.append(el('h2', title), grid);
+  if (!folded) { into.append(el('h3', `${title} (${hits.length})`), grid); return; }
+  const fold = el('details');
+  fold.append(el('summary', `${title} (${hits.length})`), grid);
+  into.append(fold);
 }
 
 let shown = '';
@@ -116,8 +134,8 @@ async function alerts() {
   }));
   const list = document.getElementById('alerts');
   list.replaceChildren();
-  show(`Raised (${data.hits.length})`, data.hits, '', list);
-  show('Left out as probably something else', data.doubtful, '', list);
+  show('Raised', data.hits, '', list);
+  show('Left out as probably something else', data.doubtful, '', list, true);
 }
 
 document.getElementById('watch').onsubmit = async (event) => {
@@ -145,10 +163,10 @@ document.getElementById('ask').onsubmit = async (event) => {
   results.replaceChildren();
   const data = await call('/ask', Object.fromEntries(new FormData(event.target)));
   if (!data) return;
-  results.append(el('p', data.text));
+  answer(data.text);
   show('Matches', data.hits, '');
-  show('Could not be judged', data.unclear, '');
-  show('Probably something else', data.doubtful || [], '');
+  show('Could not be judged', data.unclear, '', results, true);
+  show('Probably something else', data.doubtful || [], '', results, true);
 };
 
 const pick = document.querySelector('#count select'), canvas = document.getElementById('draw');
@@ -218,9 +236,9 @@ async function loadSearches() {
       button.onclick = async () => {
         const data = await call(`/searches/${search.id}${zone ? `?zone=${zone.id}` : ''}`);
         if (!data) return;
-        results.replaceChildren(el('p', data.text));
+        answer(data.text);
         show('Seen', data.hits, '');
-        show('Probably something else', data.doubtful, '');
+        show('Probably something else', data.doubtful, '', results, true);
       };
       row.append(button, ' ');
     }

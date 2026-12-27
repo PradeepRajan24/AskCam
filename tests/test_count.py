@@ -1,7 +1,9 @@
+import io
 from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from tests.conftest import FakeWorker, make_video
 from vs.media import probe
@@ -161,3 +163,10 @@ def test_a_monitor_needs_an_area_not_a_line(app):
 ], ids=["a_hair_above_the_frame", "a_hair_wider_than_the_frame", "far_outside"])
 def test_a_thing_at_the_edge_of_the_frame_still_has_a_picture(app, box, status):
     assert app.get(f"/seen/{scan(app)}/0?{box}").status_code == status
+
+
+def test_a_finds_picture_is_the_whole_frame_so_it_can_be_recognised(app):
+    search, line = scan(app), zone(app, [[0.5, 0], [0.5, 1]]).json()["id"]
+    [hit] = app.get(f"/searches/{search}?zone={line}").json()["hits"]
+    picture = Image.open(io.BytesIO(app.get(hit["poster"]).content))
+    assert picture.size == (320, 240)

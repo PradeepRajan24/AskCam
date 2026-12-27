@@ -40,13 +40,17 @@ def load_finder():
     return find
 
 
-def frame(video: Path, at: float, out: Path, box=None) -> Path:
-    """One picture from the video, cut to box (fractions) if given."""
+def frame(video: Path, at: float, out: Path, box=None, mark=None) -> Path:
+    """One picture from the video, cut to box or with mark outlined (both fractions) if given."""
     out.parent.mkdir(parents=True, exist_ok=True)
     cut = []
     if box:
         x, y, w, h = box[:4]
         cut = ["-vf", f"crop=iw*{min(w, 1):.4f}:ih*{min(h, 1):.4f}:iw*{max(x, 0):.4f}:ih*{max(y, 0):.4f}"]
+    if mark:
+        x, y, w, h = mark[:4]
+        cut = ["-vf", f"drawbox=x=iw*{max(x, 0):.4f}:y=ih*{max(y, 0):.4f}:w=iw*{min(w, 1):.4f}:h=ih*{min(h, 1):.4f}"
+                      ":color=yellow:t=3"]
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(at), "-i", str(video), *cut,
                     "-frames:v", "1", str(out)], check=True)
     return out
