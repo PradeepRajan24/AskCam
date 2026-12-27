@@ -4,6 +4,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from time import monotonic
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -13,11 +14,13 @@ from vs.find import FPS, frame, load_finder, scan
 from vs.form import NoModel
 from vs.media import cut_clip
 from vs.store import Store
-from vs.zones import crossings, empty, follow, occupied
+from vs.zones import centre, crossings, empty, follow, inside, occupied
 
 BRIDGE = 3 * FPS  # pictures a thing may be missed for and still count as there
 SHOW = 200
 CHECKS = 200  # new second looks in one answer, about a second each
+PENDING = "still being double-checked"
+RETRY = 60  # seconds before asking a model that did not answer again
 
 
 class ZoneIn(BaseModel):
@@ -83,11 +86,12 @@ def _apart(cards: list[dict], kept: list[bool]) -> tuple[list[dict], list[dict]]
 
 
 def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) -> tuple[Callable, ...]:
-    """Adds the routes; returns how to start a scan, what to call when a camera gets a new video, and the second look at finds."""
+    """Adds the routes; returns what the Ask box needs too: scan, new-video hook, and the second look at finds and at areas."""
     app.state.finder = finder
     # one scan at a time: the model needs the whole machine
     run = run or ThreadPoolExecutor(max_workers=1).submit
     store.stop_searches()
+    busy, failed = set(), {}  # double-checks queued, and when one last could not run
 
     def job(search_id: int, video, word: str):
         writer = Store(store.data_dir)  # its own connection: this runs beside the web requests
@@ -119,25 +123,74 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
         out = store.data_dir / "frames" / f"{video.id[:12]}-{number}-{x}-{y}-{w}-{h}.jpg"
         return out if out.exists() else frame(video.path, number / FPS, out, box)
 
-    def sift(video, word: str, cards: list[dict]) -> tuple[list[bool], str]:
+    def sift(video, word: str, cards: list[dict], ask: bool = True, db: Store = store) -> tuple[list[bool], str]:
         """Which cards really show the word, and a warning if that could not be asked."""
         kept, warning, asked = [], "", 0
         for card in cards:
             number, box = card.pop("at_box")
             key = f"{video.id}-{number}-{box}"
-            ok = store.seen_check(key, word) if checker else True
-            if ok is None and asked >= CHECKS:
+            ok = db.seen_check(key, word) if checker else True
+            if ok is None and not ask:
+                warning = PENDING
+            elif ok is None and asked >= CHECKS:
                 warning = warning or f"Only the first {CHECKS} were double-checked; ask again to check more."
             elif ok is None and not warning:
                 asked += 1
                 try:
                     ok = checker(cut(video, number, box).read_bytes(), word)
-                    store.save_seen_check(key, word, ok)
+                    db.save_seen_check(key, word, ok)
                 except NoModel as error:
                     logging.warning("Finds not double-checked: %s", error)
                     warning = "These are not double-checked: the model on this Mac did not answer."
             kept.append(ok is not False)
         return kept, warning
+
+    def screen(video, search_id: int, word: str, frames: list, area: dict, offset: int = 0, ask: bool = True,
+               db: Store = store) -> tuple[list, list[dict], str]:
+        """The pictures without what the second look says is something else; offset is where frames[0] sits."""
+        if not checker:
+            return frames, [], ""
+        points = [tuple(p) for p in area["points"]]
+        things = [(t, there) for t in follow(frames) if (there := [p for p in t if inside(centre(p[1]), points)])]
+        warnings = []
+
+        def rejected(pictures):
+            cards = [{"at_box": (number + offset, box[:4])} for number, box in pictures]
+            kept, warning = sift(video, word, cards, ask, db)
+            warnings.append(warning)
+            return [not ok for ok in kept]
+
+        best = [max(there, key=lambda p: p[1][4]) for _, there in things]
+        doubted = [i for i, no in enumerate(rejected(best)) if no]
+        # one bad picture must not remove a real thing: that would raise a false "missing"
+        second = rejected([things[i][1][len(things[i][1]) // 2] for i in doubted])
+        gone = [i for i, no in zip(doubted, second) if no]
+        boxes = {(number, id(box)) for i in gone for number, box in things[i][0]}
+        left = [[box for box in found if (number, id(box)) not in boxes] for number, found in enumerate(frames)]
+        cards = [_thing(video, search_id, things[i][0], f"not counted as {word} in {area['name']}", best[i][0], offset)
+                 for i in gone if len(things[i][1]) > 1]
+        for card in cards:
+            card.pop("at_box")
+        return left, cards, next((w for w in warnings if w), "")
+
+    def recheck(video, search_id: int, word: str, area: dict) -> None:
+        key = (search_id, area["id"])
+
+        def job():
+            writer = Store(store.data_dir)
+            try:
+                _, _, warning = screen(video, search_id, word, writer.search_frames(search_id), area, db=writer)
+                if warning:
+                    failed[key] = monotonic()
+            except Exception:
+                logging.exception("Double-check of search %s failed", search_id)
+                failed[key] = monotonic()
+            finally:
+                busy.discard(key)
+
+        if key not in busy:
+            busy.add(key)
+            run(job)
 
     def known_video(video_id: str):
         video = store.video(video_id)
@@ -192,24 +245,37 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
     async def alerts():
         zones = {z["id"]: z for z in store.zones()}
         searches = {(s["video_id"], s["word"]): s for s in store.searches()}
-        monitors, hits = [], []
+        monitors, hits, doubtful = [], [], []
         for monitor in store.monitors():
             area, word = zones[monitor["zone_id"]], monitor["word"]
             state = f"missing from {area['name']}" if monitor["missing"] else f"in {area['name']}"
-            waiting = []
+            waiting, pending, unchecked = [], 0, False
             for video in store.videos(area["camera"]):
                 search = searches.get((video.id, word))
                 if not search or search["status"] != "done":
                     waiting.append(search)
                     continue
-                frames = store.search_frames(search["id"])
+                stored = store.search_frames(search["id"])
+                frames, left_out, warning = screen(video, search["id"], word, stored, area, ask=False)
+                key = (search["id"], area["id"])
+                if warning == PENDING and monotonic() - failed.get(key, -RETRY) >= RETRY:
+                    recheck(video, search["id"], word, area)
+                    frames, left_out, warning = screen(video, search["id"], word, stored, area, ask=False)
+                    if warning == PENDING and key not in failed:
+                        pending += 1
+                        continue
+                unchecked |= bool(warning)
+                doubtful += left_out
                 spans = occupied(frames, [tuple(p) for p in area["points"]], BRIDGE)
                 if monitor["missing"]:
                     spans = empty(spans, len(frames))
                 hits += [_hit(video, f"{word} {state} for {_length((b - a) / FPS)}", a, b)
                          for a, b in spans if (b - a) / FPS >= monitor["minutes"] * 60]
-            monitors.append(monitor | {"zone": area["name"], "camera": area["camera"], "note": _note(waiting)})
-        return {"monitors": monitors, "hits": hits[:SHOW]}
+            notes = [_note(waiting), f"{pending} video(s) {PENDING}" if pending else "",
+                     "not double-checked: the model on this Mac did not answer" if unchecked else ""]
+            monitors.append(monitor | {"zone": area["name"], "camera": area["camera"],
+                                       "note": "; ".join(n for n in notes if n)})
+        return {"monitors": monitors, "hits": hits[:SHOW], "doubtful": doubtful[:SHOW]}
 
     @app.delete("/zones/{zone_id}")
     async def remove_zone(zone_id: int):
@@ -253,6 +319,7 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
                 text = (f"About {len(over)} {word} crossed {name} ({max(ways)} one way, {min(ways)} the other). "
                         "Check the pictures: other things can be taken for it.")
             else:
+                frames, doubtful, warning = screen(video, search_id, word, frames, drawn)
                 there = occupied(frames, points, BRIDGE)
                 gaps = empty(there, len(frames))
                 longest = max(gaps, key=lambda g: g[1] - g[0], default=(0, 0))
@@ -283,4 +350,4 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
         path = cut_clip(video, start, end, store.data_dir / "clips", f"{video.id[:12]}-t{start}-{end}")
         return FileResponse(path, media_type="video/mp4")
 
-    return look, watch, sift
+    return look, watch, sift, screen

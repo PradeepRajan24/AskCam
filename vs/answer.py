@@ -35,7 +35,7 @@ def _word(thing: str, known: set[str]) -> str:
     return next((w for w in (thing, thing.removesuffix("s"), thing.removesuffix("es")) if w in known), thing)
 
 
-def answer(store: Store, look, sift, form: Form, question: str) -> dict | None:
+def answer(store: Store, look, sift, screen, form: Form, question: str) -> dict | None:
     """None hands the question to the people pipeline."""
     if form.ask == "cannot":
         return {"text": "Cannot tell. I can count things crossing a line, time how long something is in an area "
@@ -107,6 +107,9 @@ def answer(store: Store, look, sift, form: Form, question: str) -> dict | None:
             doubtful += wrong
             warnings.add(warning)
             continue
+        frames, wrong, warning = screen(video, search_id, thing, frames, zone, first)
+        doubtful += wrong
+        warnings.add(warning)
         there = occupied(frames, [tuple(p) for p in zone["points"]], BRIDGE)
         spans = empty(there, len(frames)) if form.ask == "missing" else there
         long = [(a, b) for a, b in spans if (b - a) / FPS >= at_least]

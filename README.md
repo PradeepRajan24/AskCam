@@ -14,7 +14,8 @@ Accuracy check: `uv run python -m eval.forms forms-fresh.json`.
 
 Finds and line crossings get a second look from the same model (about a second each, once). Rejected ones are
 listed apart under "Probably something else"; in a trial it was right 21 times in 25, weakest on very small things.
-Area times and alerts are not checked this way.
+Area times and alerts are checked too: a thing is left out only if two pictures of it are rejected.
+Alerts do this in the background.
 
 Alerts: draw an area, then ask to be told when a thing is in it, or missing from it, for some minutes. A new
 monitor, and a new video on a monitored camera, are looked through by themselves.

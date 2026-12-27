@@ -70,3 +70,65 @@ def test_finds_past_the_checking_limit_still_count_and_it_says_so(make, monkeypa
     monkeypatch.setattr("vs.count.CHECKS", 0)
     for data in every_way(make(lambda picture, word: False)):
         assert len(data["hits"]) == 1 and "Only the first 0 were double-checked" in data["text"]
+
+
+LEFT = [[0, 0], [0.45, 0], [0.45, 1], [0, 1]]
+
+
+@pytest.fixture
+def area(store, tmp_path):
+    video = store.add_video(make_video(tmp_path / "belt.mp4", seconds=10), "belt cam", datetime(2026, 12, 24, 9))
+    zone = store.add_zone("belt cam", "loading", LEFT)
+
+    def build(checker):
+        jobs = []
+        app = TestClient(create_app(store, FakeWorker(down=True), finder=moving_sack,
+                                    run=lambda job: jobs.append(job) if app_holds else job(),
+                                    reader=lambda q, z: Form("there", "sack", "loading"), checker=checker),
+                         base_url="http://127.0.0.1")
+        app_holds = False
+        search = app.post("/searches", json={"video_id": video.id, "word": "sack"}).json()["id"]
+        app.results = lambda: [app.get(f"/searches/{search}?zone={zone}").json(),
+                               app.post("/ask", json={"question": "?"}).json()]
+        app.alerts = lambda: (app.post("/monitors", json={"word": "sack", "zone_id": zone, "missing": True,
+                                                          "minutes": 0.1}), app.get("/alerts").json())[1]
+
+        def hold():
+            nonlocal app_holds
+            app_holds = True
+        app.hold = hold
+        return app
+    return build
+
+
+def test_a_rejected_thing_does_not_fill_an_area(area):
+    app = area(lambda picture, word: False)
+    for data in app.results():
+        assert "0s of 10s" in data["text"] and len(data["doubtful"]) == 1
+        assert not any(h["label"].startswith("sack in") for h in data["hits"])
+    alerts = app.alerts()
+    assert [h["label"] for h in alerts["hits"]] == ["sack missing from loading for 10s"]
+    assert len(alerts["doubtful"]) == 1
+
+
+def test_a_thing_is_only_left_out_when_a_second_picture_is_rejected_too(area):
+    replies = iter([False, True])
+    data = area(lambda picture, word: next(replies)).results()[0]
+    assert "2s of 10s" in data["text"] and data["doubtful"] == []
+
+
+def test_alerts_wait_for_the_second_look_instead_of_holding_up_the_page(area):
+    calls = []
+    app = area(lambda picture, word: calls.append(word) or True)
+    app.hold()
+    data = app.alerts()
+    assert calls == [] and data["hits"] == []
+    assert "double-checked" in data["monitors"][0]["note"]
+
+
+def test_alerts_still_work_without_the_model(area):
+    def off(picture, word):
+        raise NoModel("off")
+    data = area(off).alerts()
+    assert [h["label"] for h in data["hits"]] == ["sack missing from loading for 8s"]
+    assert "not double-checked" in data["monitors"][0]["note"]

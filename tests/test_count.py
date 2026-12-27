@@ -148,7 +148,7 @@ def test_removing_a_monitor_or_its_zone_stops_the_alerts(app):
     app.delete(f"/monitors/{first}")
     monitor(app, 0.1, True)
     app.delete(f"/zones/{app.get('/zones').json()['zones'][-1]['id']}")
-    assert app.get("/alerts").json() == {"monitors": [], "hits": []}
+    assert app.get("/alerts").json() == {"monitors": [], "hits": [], "doubtful": []}
 
 
 def test_a_monitor_needs_an_area_not_a_line(app):

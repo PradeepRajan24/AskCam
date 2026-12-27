@@ -67,7 +67,7 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
             raise HTTPException(404, "Track not found")
         return track
 
-    look, watch, sift = add_routes(app, store, finder, run, checker)
+    look, watch, sift, screen = add_routes(app, store, finder, run, checker)
 
     # ponytail: async handlers run one at a time, which keeps one SQLite connection safe for a single user
     @app.get("/")
@@ -90,7 +90,7 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
         if reader and not _about_seats(body.question):
             try:
                 form = reader(body.question, sorted({z["name"] for z in store.zones()}))
-                measured = answer(store, look, sift, form, body.question)
+                measured = answer(store, look, sift, screen, form, body.question)
                 if measured:
                     return measured | {"unclear": []}
             except NoModel as error:

@@ -117,6 +117,7 @@ async function alerts() {
   const list = document.getElementById('alerts');
   list.replaceChildren();
   show(`Raised (${data.hits.length})`, data.hits, '', list);
+  show('Left out as probably something else', data.doubtful, '', list);
 }
 
 document.getElementById('watch').onsubmit = async (event) => {
