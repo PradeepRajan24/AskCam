@@ -1,3 +1,4 @@
+import logging
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -6,10 +7,12 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from vs.answer import answer
 from vs.count import add_routes
+from vs.form import NoModel, read_question
 from vs.index import index_video
 from vs.media import BadVideo, cut_clip
-from vs.query import Hit, ask, similar
+from vs.query import Hit, _about_seats, ask, similar
 from vs.seats import Empty, seats_for
 from vs.reid import WEIGHTS, load_embedder
 from vs.store import Store
@@ -46,7 +49,7 @@ def _hit(hit: Hit) -> dict:
     }
 
 
-def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None) -> FastAPI:
+def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, reader=None) -> FastAPI:
     app = FastAPI()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
@@ -64,7 +67,7 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None) 
             raise HTTPException(404, "Track not found")
         return track
 
-    watch = add_routes(app, store, finder, run)
+    look, watch = add_routes(app, store, finder, run)
 
     # ponytail: async handlers run one at a time, which keeps one SQLite connection safe for a single user
     @app.get("/")
@@ -84,9 +87,17 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None) 
 
     @app.post("/ask")
     async def question(body: QuestionIn):
-        answer = ask(store, worker, body.question, date.today())
-        return {"text": answer.text, "hits": [_hit(h) for h in answer.hits] + [_span(s) for s in answer.spans],
-                "unclear": [_hit(h) for h in answer.unclear]}
+        if reader and not _about_seats(body.question):
+            try:
+                form = reader(body.question, sorted({z["name"] for z in store.zones()}))
+                measured = answer(store, look, form, body.question)
+                if measured:
+                    return measured | {"unclear": []}
+            except NoModel as error:
+                logging.warning("No local model to read questions: %s", error)
+        found = ask(store, worker, body.question, date.today())
+        return {"text": found.text, "hits": [_hit(h) for h in found.hits] + [_span(s) for s in found.spans],
+                "unclear": [_hit(h) for h in found.unclear]}
 
     @app.get("/similar/{track_id}")
     async def same(track_id: str):
@@ -117,7 +128,7 @@ def main():
     embed = load_embedder() if WEIGHTS.exists() else None
     if embed is None:
         print(f"No {WEIGHTS}: person matching is off")
-    uvicorn.run(create_app(Store(Path("data")), HttpWorker(), embed), host="127.0.0.1", port=8080)
+    uvicorn.run(create_app(Store(Path("data")), HttpWorker(), embed, reader=read_question), host="127.0.0.1", port=8080)
 
 
 if __name__ == "__main__":

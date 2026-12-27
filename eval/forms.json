@@ -1,0 +1,50 @@
+[
+  {"zones": ["belt", "loading bay"], "cases": [
+    ["how many sacks crossed the belt?", {"ask": "crossed", "thing": "sack", "zone": "belt"}],
+    ["count the boxes going over the belt", {"ask": "crossed", "thing": "box", "zone": "belt"}],
+    ["was there a forklift in the loading bay?", {"ask": "there", "thing": "forklift", "zone": "loading bay"}],
+    ["how long was the loading bay empty of trolleys", {"ask": "missing", "thing": "trolley", "zone": "loading bay"}],
+    ["was nobody at the loading bay for more than 5 minutes?", {"ask": "missing", "thing": "person", "zone": "loading bay"}],
+    ["show me every pallet", {"ask": "seen", "thing": "pallet", "zone": null}],
+    ["how many cartons came through between 2pm and 3pm on the belt", {"ask": "crossed", "thing": "carton", "zone": "belt", "start": "14:00", "end": "15:00"}],
+    ["is the motor overheating?", {"ask": "cannot"}],
+    ["was anyone not wearing a helmet?", {"ask": "people"}]
+  ]},
+  {"zones": ["counter", "vault door"], "cases": [
+    ["was the counter left unattended?", {"ask": "missing", "thing": "person", "zone": "counter"}],
+    ["did anyone go through the vault door?", {"ask": "crossed", "thing": "person", "zone": "vault door"}],
+    ["how long was there a bag at the counter", {"ask": "there", "thing": "bag", "zone": "counter"}],
+    ["find all the helmets", {"ask": "seen", "thing": "helmet", "zone": null}],
+    ["how many people crossed the vault door after 6pm", {"ask": "crossed", "thing": "person", "zone": "vault door", "start": "18:00"}],
+    ["who was covering their face?", {"ask": "people"}],
+    ["how much money was withdrawn today?", {"ask": "cannot"}]
+  ]},
+  {"zones": ["stop line", "bus stop"], "cases": [
+    ["how many cars went past the stop line?", {"ask": "crossed", "thing": "car", "zone": "stop line"}],
+    ["count motorbikes crossing the stop line before 9am", {"ask": "crossed", "thing": "motorbike", "zone": "stop line", "end": "09:00"}],
+    ["was a truck parked at the bus stop?", {"ask": "there", "thing": "truck", "zone": "bus stop"}],
+    ["any dogs on the road?", {"ask": "seen", "thing": "dog", "zone": null}],
+    ["how fast was the red car going?", {"ask": "cannot"}],
+    ["what is the driver's name?", {"ask": "cannot"}]
+  ]},
+  {"zones": ["bed 3", "corridor"], "cases": [
+    ["was bed 3 empty for more than 10 minutes?", {"ask": "missing", "thing": "person", "zone": "bed 3"}],
+    ["did a wheelchair pass through the corridor", {"ask": "crossed", "thing": "wheelchair", "zone": "corridor"}],
+    ["is there a stretcher in the corridor?", {"ask": "there", "thing": "stretcher", "zone": "corridor"}],
+    ["did the patient in bed 3 take their medicine?", {"ask": "cannot"}],
+    ["was anyone without a mask?", {"ask": "people"}]
+  ]},
+  {"zones": ["front door"], "cases": [
+    ["did anyone walk past my office?", {"ask": "people"}],
+    ["what happened on thursday?", {"ask": "people"}],
+    ["how many people came in through the front door", {"ask": "crossed", "thing": "person", "zone": "front door"}],
+    ["is there a laptop anywhere", {"ask": "seen", "thing": "laptop", "zone": null}],
+    ["who was wearing a cap?", {"ask": "people"}]
+  ]},
+  {"zones": [], "cases": [
+    ["how many sacks crossed the belt?", {"ask": "crossed", "thing": "sack", "zone": null}],
+    ["was the counter left unattended?", {"ask": "missing", "thing": "person", "zone": null}],
+    ["show me forklifts", {"ask": "seen", "thing": "forklift", "zone": null}],
+    ["was anyone here after 6pm?", {"ask": "people"}]
+  ]}
+]

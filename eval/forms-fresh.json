@@ -1,0 +1,34 @@
+[
+  {"zones": ["feeding trough", "barn entrance"], "cases": [
+    ["number of cows that walked in through the barn entrance", {"ask": "crossed", "thing": "cow", "zone": "barn entrance"}],
+    ["for how long did the feeding trough have no cows", {"ask": "missing", "thing": "cow", "zone": "feeding trough"}],
+    ["was there a tractor near the barn entrance after 4pm?", {"ask": "there", "thing": "tractor", "zone": "barn entrance", "start": "16:00"}],
+    ["spot any foxes", {"ask": "seen", "thing": "fox", "zone": null}],
+    ["what breed are the cows?", {"ask": "cannot"}],
+    ["was someone carrying a bucket?", {"ask": "people"}]
+  ]},
+  {"zones": ["dock 2", "conveyor exit"], "cases": [
+    ["tally parcels leaving via the conveyor exit", {"ask": "crossed", "thing": "parcel", "zone": "conveyor exit"}],
+    ["did dock 2 sit without any truck for over 30 minutes?", {"ask": "missing", "thing": "truck", "zone": "dock 2"}],
+    ["has a pallet jack been standing in dock 2?", {"ask": "there", "thing": "pallet jack", "zone": "dock 2"}],
+    ["where can I see a fire extinguisher", {"ask": "seen", "thing": "fire extinguisher", "zone": null}],
+    ["how much does each parcel weigh?", {"ask": "cannot"}],
+    ["did any worker lift a box badly?", {"ask": "people"}]
+  ]},
+  {"zones": ["till", "shop door"], "cases": [
+    ["footfall through the shop door between 9am and 11am", {"ask": "crossed", "thing": "person", "zone": "shop door", "start": "09:00", "end": "11:00"}],
+    ["was the till ever left without staff?", {"ask": "missing", "thing": "person", "zone": "till"}],
+    ["how long did a suitcase stay by the till", {"ask": "there", "thing": "suitcase", "zone": "till"}],
+    ["any strollers in the shop?", {"ask": "seen", "thing": "stroller", "zone": null}],
+    ["did anyone take something without paying?", {"ask": "people"}],
+    ["what did the customer say to the cashier?", {"ask": "cannot"}]
+  ]},
+  {"zones": ["security gate"], "cases": [
+    ["how many bags passed the security gate before noon", {"ask": "crossed", "thing": "bag", "zone": "security gate", "end": "12:00"}],
+    ["was the security gate unmanned at any point?", {"ask": "missing", "thing": "person", "zone": "security gate"}],
+    ["is there an abandoned backpack", {"ask": "seen", "thing": "backpack", "zone": null}],
+    ["who was running?", {"ask": "people"}],
+    ["did a golf cart drive through the security gate", {"ask": "crossed", "thing": "golf cart", "zone": "security gate"}],
+    ["what was the temperature inside?", {"ask": "cannot"}]
+  ]}
+]

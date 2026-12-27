@@ -54,6 +54,14 @@ def _hit(video, label: str, first: int, last: int, poster: str = "") -> dict:
             "at": (video.started_at + timedelta(seconds=start)).isoformat(timespec="seconds")}
 
 
+def _thing(video, search_id: int, track: list, label: str, at: int | None = None, offset: int = 0) -> dict:
+    """A followed thing as a card; offset is where the track's picture 0 sits in the video."""
+    number, box = next((p for p in track if at is None or p[0] >= at), track[-1])
+    middle = (number if at is None else at) + offset
+    poster = f"/seen/{search_id}/{number + offset}?x={box[0]}&y={box[1]}&w={box[2]}&h={box[3]}"
+    return _hit(video, label, max(middle - 4, 0), middle + 4, poster)
+
+
 def _note(waiting: list[dict | None]) -> str:
     """What a monitor has not been able to check."""
     if not waiting:
@@ -65,8 +73,8 @@ def _note(waiting: list[dict | None]) -> str:
     return f"{count} still being looked through{f' ({round(100 * done / total)}%)' if total else ''}"
 
 
-def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> Callable[[str], None]:
-    """Adds the routes; returns what to call when a camera gets a new video."""
+def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> tuple[Callable, Callable[[str], None]]:
+    """Adds the routes; returns how to start a scan, and what to call when a camera gets a new video."""
     app.state.finder = finder
     # one scan at a time: the model needs the whole machine
     run = run or ThreadPoolExecutor(max_workers=1).submit
@@ -189,17 +197,10 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> Callable[[s
         frames = store.search_frames(search_id)
         tracks = follow(frames)
 
-        def thing(n: int, label: str, at: int | None = None):
-            track = tracks[n]
-            number, box = next((p for p in track if at is None or p[0] >= at), track[-1])
-            middle = at if at is not None else number
-            poster = f"/seen/{search_id}/{number}?x={box[0]}&y={box[1]}&w={box[2]}&h={box[3]}"
-            return _hit(video, label, max(middle - 4, 0), middle + 4, poster)
-
         if zone is None:
             seen = [n for n, t in enumerate(tracks) if len(t) >= 4]
             text = f"About {len(seen)} separate {word} sightings. One thing lost and found again counts twice."
-            hits = [thing(n, word) for n in seen]
+            hits = [_thing(video, search_id, tracks[n], word) for n in seen]
         else:
             drawn = next((z for z in store.zones() if z["id"] == zone and z["camera"] == video.camera), None)
             if not drawn:
@@ -210,7 +211,7 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> Callable[[s
                 ways = sum(way > 0 for _, way, _ in over), sum(way < 0 for _, way, _ in over)
                 text = (f"About {len(over)} {word} crossed {name} ({max(ways)} one way, {min(ways)} the other). "
                         "Check the pictures: other things can be taken for it.")
-                hits = [thing(n, f"{word} crossing {name}", at) for at, _, n in over]
+                hits = [_thing(video, search_id, tracks[n], f"{word} crossing {name}", at) for at, _, n in over]
             else:
                 there = occupied(frames, points, BRIDGE)
                 gaps = empty(there, len(frames))
@@ -240,4 +241,4 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> Callable[[s
         path = cut_clip(video, start, end, store.data_dir / "clips", f"{video.id[:12]}-t{start}-{end}")
         return FileResponse(path, media_type="video/mp4")
 
-    return watch
+    return look, watch

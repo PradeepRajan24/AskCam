@@ -8,6 +8,10 @@ Find and count: pick a video, type what to look for, and optionally draw a line 
 (Grounding DINO, downloaded on first use), about a second a picture at two pictures a second. Counts are
 approximate: check the clips.
 
+Ask: counting, finding and area questions are read by `qwen3.5:4b` in Ollama on this Mac
+(`ollama pull qwen3.5:4b`, 4 GB); about 70% of unseen questions were read correctly, so check the "Read as" line.
+Accuracy check: `uv run python -m eval.forms forms-fresh.json`.
+
 Alerts: draw an area, then ask to be told when a thing is in it, or missing from it, for some minutes. A new
 monitor, and a new video on a monitored camera, are looked through by themselves.
 
