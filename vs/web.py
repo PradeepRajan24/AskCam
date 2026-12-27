@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from vs.count import add_routes
 from vs.index import index_video
 from vs.media import BadVideo, cut_clip
 from vs.query import Hit, ask, empty_seats, similar
@@ -50,13 +51,13 @@ def _hit(hit: Hit) -> dict:
     }
 
 
-def create_app(store: Store, worker: Worker, embed=None) -> FastAPI:
+def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None) -> FastAPI:
     app = FastAPI()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     @app.exception_handler(WorkerUnavailable)
     async def unavailable(request, error):
-        return JSONResponse({"detail": f"The model service did not answer. Start the pod and tunnel. ({error})"}, 503)
+        return JSONResponse({"detail": f"The model service did not answer. Start the pod and tunnel. A video you added is saved, and Find and count works without them. ({error})"}, 503)
 
     @app.exception_handler(WorkerError)
     async def failed(request, error):
@@ -127,6 +128,7 @@ def create_app(store: Store, worker: Worker, embed=None) -> FastAPI:
         path = cut_clip(store.video(track.video_id), track.start_s, track.end_s, store.data_dir / "clips", track.id)
         return FileResponse(path, media_type="video/mp4")
 
+    add_routes(app, store, finder, run)
     return app
 
 

@@ -10,6 +10,7 @@ dependencies = [
     "python-multipart",
     "torch>=2.16.0",
     "pillow>=13.0.0",
+    "transformers>=4.50",
 ]
 
 [dependency-groups]

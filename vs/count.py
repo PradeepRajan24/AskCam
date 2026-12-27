@@ -1,0 +1,166 @@
+"""Scan routes and zone answers for the web app."""
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field, confloat
+
+from vs.find import FPS, frame, load_finder, scan
+from vs.media import cut_clip
+from vs.store import Store
+from vs.zones import crossings, empty, follow, occupied
+
+BRIDGE = 3 * FPS  # pictures a thing may be missed for and still count as there
+SHOW = 200
+
+
+class ZoneIn(BaseModel):
+    camera: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=40)
+    points: list[tuple[confloat(ge=0, le=1), confloat(ge=0, le=1)]] = Field(min_length=2, max_length=20)
+
+
+class SearchIn(BaseModel):
+    video_id: str
+    word: str = Field(min_length=2, max_length=40, pattern=r"^[\w \-']+$")
+
+
+def _length(seconds: float) -> str:
+    minutes, seconds = divmod(int(seconds), 60)
+    return f"{minutes}m{seconds:02d}s" if minutes else f"{seconds}s"
+
+
+def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> None:
+    app.state.finder = finder
+    # one scan at a time: the model needs the whole machine
+    run = run or ThreadPoolExecutor(max_workers=1).submit
+    store.stop_searches()
+
+    def job(search_id: int, video, word: str):
+        writer = Store(store.data_dir)  # its own connection: this runs beside the web requests
+        try:
+            app.state.finder = app.state.finder or load_finder()
+            scan(video, word, app.state.finder,
+                 lambda frames, total: writer.save_search(search_id, "running", total, frames))
+            writer.finish_search(search_id, "done")
+        except Exception:
+            logging.exception("Scan %s failed", search_id)
+            writer.finish_search(search_id, "failed")
+
+    def known_video(video_id: str):
+        video = store.video(video_id)
+        if not video:
+            raise HTTPException(404, "Video not found")
+        return video
+
+    def known_search(search_id: int):
+        search = store.search(search_id)
+        if not search:
+            raise HTTPException(404, "Search not found")
+        return search
+
+    @app.get("/videos")
+    async def videos():
+        return {"videos": [{"id": v.id, "camera": v.camera, "name": v.path.name,
+                            "at": v.started_at.isoformat(timespec="seconds"), "seconds": v.duration_s}
+                           for v in store.videos()]}
+
+    @app.get("/frame/{video_id}")
+    async def picture(video_id: str, at: float = 0):
+        video = known_video(video_id)
+        at = min(max(at, 0), max(video.duration_s - 1, 0))
+        return FileResponse(frame(video.path, at, store.data_dir / "frames" / f"{video.id[:12]}-{at:.1f}.jpg"))
+
+    @app.get("/zones")
+    async def zones():
+        return {"zones": store.zones()}
+
+    @app.post("/zones")
+    async def add_zone(body: ZoneIn):
+        return {"id": store.add_zone(body.camera.strip(), body.name.strip(), body.points)}
+
+    @app.delete("/zones/{zone_id}")
+    async def remove_zone(zone_id: int):
+        store.remove_zone(zone_id)
+        return {}
+
+    @app.post("/searches")
+    async def start(body: SearchIn):
+        video = known_video(body.video_id)
+        word = " ".join(body.word.lower().split())
+        search = store.add_search(video.id, word)
+        if search["status"] == "new":
+            store.finish_search(search["id"], "running")
+            run(lambda: job(search["id"], video, word))
+        return {"id": search["id"]}
+
+    @app.get("/searches")
+    async def searches():
+        return {"searches": store.searches()}
+
+    @app.get("/searches/{search_id}")
+    async def result(search_id: int, zone: int | None = None):
+        search = known_search(search_id)
+        video, word = known_video(search["video_id"]), search["word"]
+        frames = store.search_frames(search_id)
+        tracks = follow(frames)
+
+        def hit(label: str, first: int, last: int, shown: int | None = None, box=None):
+            start, end = first // FPS, max(last // FPS, first // FPS + 1)
+            poster = ""
+            if box:
+                poster = f"/seen/{search_id}/{shown}?x={box[0]}&y={box[1]}&w={box[2]}&h={box[3]}"
+            return {"label": label, "camera": video.camera, "clip": f"/moment/{video.id}/{start}/{end}", "poster": poster,
+                    "at": (video.started_at + timedelta(seconds=start)).isoformat(timespec="seconds")}
+
+        def thing(n: int, label: str, at: int | None = None):
+            track = tracks[n]
+            number, box = next((p for p in track if at is None or p[0] >= at), track[-1])
+            middle = at if at is not None else number
+            return hit(label, max(middle - 4, 0), middle + 4, number, box)
+
+        if zone is None:
+            seen = [n for n, t in enumerate(tracks) if len(t) >= 4]
+            text = f"About {len(seen)} separate {word} sightings. One thing lost and found again counts twice."
+            hits = [thing(n, word) for n in seen]
+        else:
+            drawn = next((z for z in store.zones() if z["id"] == zone and z["camera"] == video.camera), None)
+            if not drawn:
+                raise HTTPException(404, "No such zone on this camera")
+            points, name = [tuple(p) for p in drawn["points"]], drawn["name"]
+            if len(points) == 2:
+                over = crossings(tracks, points)
+                ways = sum(way > 0 for _, way, _ in over), sum(way < 0 for _, way, _ in over)
+                text = (f"About {len(over)} {word} crossed {name} ({max(ways)} one way, {min(ways)} the other). "
+                        "Check the pictures: other things can be taken for it.")
+                hits = [thing(n, f"{word} crossing {name}", at) for at, _, n in over]
+            else:
+                there = occupied(frames, points, BRIDGE)
+                gaps = empty(there, len(frames))
+                longest = max(gaps, key=lambda g: g[1] - g[0], default=(0, 0))
+                text = (f"{word} in {name}: {_length(sum(b - a for a, b in there) / FPS)} of "
+                        f"{_length(len(frames) / FPS)}; longest empty stretch {_length((longest[1] - longest[0]) / FPS)}.")
+                hits = [hit(f"{word} in {name} for {_length((b - a) / FPS)}", a, b) for a, b in there]
+                if gaps:
+                    hits.insert(0, hit(f"empty for {_length((longest[1] - longest[0]) / FPS)}", *longest))
+        if search["status"] != "done":
+            text = f"Not finished ({search['done']} of {search['total']} pictures), so this covers only the start. {text}"
+        return {"text": text, "hits": hits[:SHOW]}
+
+    @app.get("/seen/{search_id}/{number}")
+    async def seen(search_id: int, number: int, x: float, y: float, w: float, h: float):
+        video = known_video(known_search(search_id)["video_id"])
+        if not (0 <= number <= video.duration_s * FPS and all(0 <= v <= 1 for v in (x, y, w, h))):
+            raise HTTPException(404, "Picture not found")
+        out = store.data_dir / "frames" / f"{video.id[:12]}-{number}-{x}-{y}-{w}-{h}.jpg"
+        return FileResponse(frame(video.path, number / FPS, out, (x, y, w, h)))
+
+    @app.get("/moment/{video_id}/{start}/{end}")
+    async def moment(video_id: str, start: int, end: int):
+        video = known_video(video_id)
+        if not 0 <= start < end <= video.duration_s + 5:
+            raise HTTPException(404, "Footage not found")
+        path = cut_clip(video, start, end, store.data_dir / "clips", f"{video.id[:12]}-t{start}-{end}")
+        return FileResponse(path, media_type="video/mp4")

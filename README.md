@@ -4,6 +4,10 @@
 
 Indexing and asking need the model service: see `pod/README.md`.
 
+Find and count: pick a video, type what to look for, and optionally draw a line or area. It runs on the Mac
+(Grounding DINO, downloaded on first use), about a second a picture at two pictures a second. Counts are
+approximate: check the clips.
+
 Tests: `uv run pytest`
 
 Measure: `uv run python -m eval.score missed LABELS.json VIDEO_ID` and
@@ -16,5 +20,5 @@ Seats left empty: `uv run python -m vs.seats VIDEO_ID SECONDS`. Edit `data/seats
 To zoom into a camera's far rows, put `[left, top, right, bottom]` (fractions of the frame) in
 `data/zoom-<camera>.json`. It makes indexing slower.
 
-Person matching runs on the Mac. Put `osnet_ain_x1_0_msmt17_...pth` from huggingface.co/kaiyangzhou/osnet at
-`data/models/osnet_ain_msmt17.pth`, then `uv run python -m vs.reid` updates videos indexed earlier.
+Person matching runs on the Mac. Put the "ViT-CLIP-ReID" MSMT17 model from github.com/Syliz517/CLIP-ReID at
+`data/models/clipreid_msmt17_vitb16.pth`, then `uv run python -m vs.reid` updates videos indexed earlier.

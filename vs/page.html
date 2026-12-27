@@ -7,6 +7,8 @@
   form { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; }
   video { width: 100%; }
+  canvas { max-width: 100%; border: 1px solid #999; cursor: crosshair; }
+  select { font: inherit; padding: .4rem; }
 </style>
 <h1>Video search</h1>
 <form id="add">
@@ -27,6 +29,21 @@
   <button>Add monitor</button>
 </form>
 <div id="monitors"></div>
+<h2>Find and count</h2>
+<form id="count">
+  <select name="video" aria-label="Video" required></select>
+  <input name="word" placeholder="what to look for: sack, forklift, bag" aria-label="What to look for" required size="34">
+  <button>Look</button>
+</form>
+<div id="searches"></div>
+<p>Zones (optional): click 2 points for a counting line, or 3 or more for an area, then name it.</p>
+<canvas id="draw" width="0" height="0"></canvas>
+<form id="zone">
+  <input name="name" placeholder="Zone name" aria-label="Zone name" required maxlength="40">
+  <button>Save zone</button>
+  <button type="button" id="clear">Clear points</button>
+</form>
+<div id="zones"></div>
 <p id="status" role="status"></p>
 <div id="results"></div>
 <script>
@@ -56,6 +73,7 @@ function show(title, hits, note) {
     video.controls = true;
     video.preload = 'none';
     video.src = hit.clip;
+    if (hit.poster) video.poster = hit.poster;
     const match = hit.match === 'unsure' ? ' (unsure: several people look like this)' : hit.match ? ` (${hit.match} match)` : note;
     card.append(video, el('p', `${hit.camera}, ${hit.at.replace('T', ' ')}, ${hit.label}${match}`));
     if (hit.track_id && hit.label === 'person') {
@@ -104,6 +122,7 @@ alerts();
 document.getElementById('add').onsubmit = async (event) => {
   event.preventDefault();
   const data = await call('/videos', Object.fromEntries(new FormData(event.target)));
+  await loadVideos();
   if (!data) return;
   await alerts();
   status.textContent = `Indexed. ${data.people_and_vehicles} appearances found.`;
@@ -118,4 +137,106 @@ document.getElementById('ask').onsubmit = async (event) => {
   show('Matches', data.hits, '');
   show('Could not be judged', data.unclear, '');
 };
+
+const pick = document.querySelector('#count select'), canvas = document.getElementById('draw');
+const backdrop = new Image();
+let videos = [], zones = [], points = [];
+const chosen = () => videos.find((v) => v.id === pick.value);
+
+function paint() {
+  const pen = canvas.getContext('2d');
+  canvas.width = backdrop.naturalWidth;
+  canvas.height = backdrop.naturalHeight;
+  pen.drawImage(backdrop, 0, 0);
+  const shapes = zones.filter((z) => z.camera === chosen()?.camera).concat(points.length ? [{name: '', points}] : []);
+  for (const shape of shapes) {
+    const at = shape.points.map(([x, y]) => [x * canvas.width, y * canvas.height]);
+    pen.beginPath();
+    at.forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y));
+    if (at.length > 2) pen.closePath();
+    pen.lineWidth = 3;
+    pen.strokeStyle = shape.name ? 'yellow' : 'red';
+    pen.stroke();
+    for (const [x, y] of at) pen.fillRect(x - 3, y - 3, 6, 6);
+    pen.fillStyle = 'yellow';
+    pen.font = '16px system-ui';
+    pen.fillText(shape.name, at[0][0] + 6, at[0][1] - 6);
+  }
+}
+backdrop.onload = paint;
+canvas.onclick = (event) => {
+  const box = canvas.getBoundingClientRect();
+  points.push([(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height]
+    .map((v) => Math.min(Math.max(v, 0), 1)));
+  paint();
+};
+document.getElementById('clear').onclick = () => { points = []; paint(); };
+
+async function get(url) { return (await fetch(url)).json(); }
+
+async function loadZones() {
+  zones = (await get('/zones')).zones;
+  document.getElementById('zones').replaceChildren(...zones.filter((z) => z.camera === chosen()?.camera).map((zone) => {
+    const row = el('p', `${zone.name} (${zone.points.length === 2 ? 'line' : 'area'}) `);
+    const button = el('button', 'Remove');
+    button.onclick = async () => { await fetch(`/zones/${zone.id}`, {method: 'DELETE'}); await loadZones(); };
+    row.append(button);
+    return row;
+  }));
+  paint();
+  await loadSearches();
+}
+
+async function loadSearches() {
+  const all = (await get('/searches')).searches.filter((s) => s.video_id === pick.value);
+  const here = zones.filter((z) => z.camera === chosen()?.camera);
+  document.getElementById('searches').replaceChildren(...all.map((search) => {
+    const progress = search.status === 'done' ? 'done' : search.status === 'failed' ? 'failed, press Look to retry'
+      : search.total ? `${Math.round(100 * search.done / search.total)}% looked through` : 'starting';
+    const row = el('p', `${search.word}: ${progress} `);
+    for (const zone of [null, ...here]) {
+      const button = el('button', zone ? `In/over ${zone.name}` : 'Show all');
+      button.onclick = async () => {
+        const data = await call(`/searches/${search.id}${zone ? `?zone=${zone.id}` : ''}`);
+        if (!data) return;
+        results.replaceChildren(el('p', data.text));
+        show('Seen', data.hits, '');
+      };
+      row.append(button, ' ');
+    }
+    return row;
+  }));
+}
+
+async function loadVideos() {
+  videos = (await get('/videos')).videos;
+  const before = pick.value;
+  pick.replaceChildren(...videos.map((v) => new Option(`${v.camera}: ${v.name}`, v.id)));
+  if (videos.some((v) => v.id === before)) pick.value = before;
+  if (pick.value) backdrop.src = `/frame/${pick.value}?at=${Math.min(30, chosen().seconds / 2)}`;
+  await loadZones();
+}
+
+pick.onchange = () => { points = []; loadVideos(); };
+document.getElementById('count').onsubmit = async (event) => {
+  event.preventDefault();
+  const form = Object.fromEntries(new FormData(event.target));
+  if (await call('/searches', {video_id: form.video, word: form.word})) {
+    status.textContent = '';
+    await loadSearches();
+  }
+};
+document.getElementById('zone').onsubmit = async (event) => {
+  event.preventDefault();
+  if (points.length < 2) { status.textContent = 'Click at least 2 points on the picture first.'; return; }
+  const name = new FormData(event.target).get('name');
+  if (await call('/zones', {camera: chosen().camera, name, points})) {
+    status.textContent = '';
+    points = [];
+    event.target.reset();
+    await loadZones();
+  }
+};
+loadVideos();
+setInterval(loadSearches, 5000);
 </script>

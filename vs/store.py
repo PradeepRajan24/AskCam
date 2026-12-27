@@ -20,6 +20,10 @@ CREATE TABLE IF NOT EXISTS tracks(
   start_s REAL NOT NULL, end_s REAL NOT NULL, crops TEXT NOT NULL, image_vec BLOB NOT NULL,
   boxes TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS monitors(id INTEGER PRIMARY KEY, camera TEXT NOT NULL, minutes REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS zones(id INTEGER PRIMARY KEY, camera TEXT NOT NULL, name TEXT NOT NULL, points TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS searches(
+  id INTEGER PRIMARY KEY, video_id TEXT NOT NULL, word TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new',
+  total INTEGER NOT NULL DEFAULT 0, frames TEXT NOT NULL DEFAULT '[]', UNIQUE(video_id, word));
 CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, question TEXT NOT NULL, plan TEXT NOT NULL);
 -- ponytail: the table is named for the checking model; rename it when the model changes
 CREATE TABLE IF NOT EXISTS checks_qwen38(
@@ -167,3 +171,48 @@ class Store:
             {int(k): tuple(v) for k, v in json.loads(row[7]).items()},
             None if row[8] is None else np.frombuffer(row[8], dtype=np.float32),
         )
+
+    def add_zone(self, camera: str, name: str, points: list) -> int:
+        with self.db:
+            return self.db.execute("INSERT INTO zones(camera, name, points) VALUES(?,?,?)",
+                                   (camera, name, json.dumps(points))).lastrowid
+
+    def zones(self) -> list[dict]:
+        rows = self.db.execute("SELECT id, camera, name, points FROM zones ORDER BY id")
+        return [{"id": i, "camera": c, "name": n, "points": json.loads(p)} for i, c, n, p in rows]
+
+    def remove_zone(self, zone_id: int) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM zones WHERE id = ?", (zone_id,))
+
+    def add_search(self, video_id: str, word: str) -> dict:
+        """The search for this word in this video; a failed one starts over."""
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO searches(video_id, word) VALUES(?,?)", (video_id, word))
+            self.db.execute("UPDATE searches SET status = 'new', frames = '[]' "
+                            "WHERE video_id = ? AND word = ? AND status = 'failed'", (video_id, word))
+        return next(s for s in self.searches() if s["video_id"] == video_id and s["word"] == word)
+
+    def searches(self) -> list[dict]:
+        rows = self.db.execute(
+            "SELECT id, video_id, word, status, total, json_array_length(frames) FROM searches ORDER BY id")
+        return [dict(zip(("id", "video_id", "word", "status", "total", "done"), row)) for row in rows]
+
+    def search(self, search_id: int) -> dict | None:
+        return next((s for s in self.searches() if s["id"] == search_id), None)
+
+    def search_frames(self, search_id: int) -> list:
+        return json.loads(self.db.execute("SELECT frames FROM searches WHERE id = ?", (search_id,)).fetchone()[0])
+
+    def save_search(self, search_id: int, status: str, total: int, frames: list) -> None:
+        with self.db:
+            self.db.execute("UPDATE searches SET status = ?, total = ?, frames = ? WHERE id = ?",
+                            (status, total, json.dumps(frames), search_id))
+
+    def finish_search(self, search_id: int, status: str) -> None:
+        with self.db:
+            self.db.execute("UPDATE searches SET status = ? WHERE id = ?", (status, search_id))
+
+    def stop_searches(self) -> None:
+        with self.db:
+            self.db.execute("UPDATE searches SET status = 'failed' WHERE status IN ('new', 'running')")
