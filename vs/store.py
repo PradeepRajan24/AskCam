@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS zones(id INTEGER PRIMARY KEY, camera TEXT NOT NULL, n
 CREATE TABLE IF NOT EXISTS searches(
   id INTEGER PRIMARY KEY, video_id TEXT NOT NULL, word TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new',
   total INTEGER NOT NULL DEFAULT 0, frames TEXT NOT NULL DEFAULT '[]', UNIQUE(video_id, word));
+CREATE TABLE IF NOT EXISTS seen_checks(
+  picture TEXT NOT NULL, word TEXT NOT NULL, ok INTEGER NOT NULL, PRIMARY KEY(picture, word));
 CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, question TEXT NOT NULL, plan TEXT NOT NULL);
 -- ponytail: the table is named for the checking model; rename it when the model changes
 CREATE TABLE IF NOT EXISTS checks_qwen38(
@@ -216,6 +218,14 @@ class Store:
     def finish_search(self, search_id: int, status: str) -> None:
         with self.db:
             self.db.execute("UPDATE searches SET status = ? WHERE id = ?", (status, search_id))
+
+    def seen_check(self, picture: str, word: str) -> bool | None:
+        row = self.db.execute("SELECT ok FROM seen_checks WHERE picture = ? AND word = ?", (picture, word)).fetchone()
+        return bool(row[0]) if row else None
+
+    def save_seen_check(self, picture: str, word: str, ok: bool) -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO seen_checks VALUES(?,?,?)", (picture, word, ok))
 
     def stop_searches(self) -> None:
         with self.db:

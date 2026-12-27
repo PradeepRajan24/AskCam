@@ -1,7 +1,7 @@
 """A filled question form, worked out from what scans found and the drawn zones."""
 from datetime import datetime, time
 
-from vs.count import BRIDGE, _hit, _length, _note, _thing
+from vs.count import BRIDGE, _apart, _hit, _length, _note, _thing
 from vs.find import FPS
 from vs.form import Form
 from vs.query import DURATION
@@ -35,7 +35,7 @@ def _word(thing: str, known: set[str]) -> str:
     return next((w for w in (thing, thing.removesuffix("s"), thing.removesuffix("es")) if w in known), thing)
 
 
-def answer(store: Store, look, form: Form, question: str) -> dict | None:
+def answer(store: Store, look, sift, form: Form, question: str) -> dict | None:
     """None hands the question to the people pipeline."""
     if form.ask == "cannot":
         return {"text": "Cannot tell. I can count things crossing a line, time how long something is in an area "
@@ -77,7 +77,7 @@ def answer(store: Store, look, form: Form, question: str) -> dict | None:
         return reply(f"Looking through {len(places)} video{'s' if len(places) > 1 else ''} for {thing}, about a "
                      f"second a picture; ask again when it is done. {_note(waiting)}.")
 
-    texts, hits = [], []
+    texts, hits, doubtful, warnings = [], [], [], set()
     asked = DURATION.search(question)
     at_least = float(asked[1]) * {"h": 3600, "m": 60, "s": 1}[asked[2].lower()] if asked else 0
     for (video, zone), search_id in zip(places, searches):
@@ -91,15 +91,21 @@ def answer(store: Store, look, form: Form, question: str) -> dict | None:
             tracks = follow(frames)
             if form.ask == "crossed":
                 over = crossings(tracks, [tuple(p) for p in zone["points"]])
+                cards = [_thing(video, search_id, tracks[n], f"{thing} crossing {form.zone}", at, first)
+                         for at, _, n in over]
+                kept, warning = sift(video, thing, cards)
+                over = [o for o, ok in zip(over, kept) if ok]
                 ways = sum(way > 0 for _, way, _ in over), sum(way < 0 for _, way, _ in over)
                 texts.append(f"About {len(over)} {thing} crossed {form.zone} "
                              f"({max(ways)} one way, {min(ways)} the other) on {when}.")
-                hits += [_thing(video, search_id, tracks[n], f"{thing} crossing {form.zone}", at, first)
-                         for at, _, n in over]
             else:
-                seen = [t for t in tracks if len(t) >= 4]
-                texts.append(f"About {len(seen)} {thing} sightings on {when}.")
-                hits += [_thing(video, search_id, t, thing, None, first) for t in seen]
+                cards = [_thing(video, search_id, t, thing, None, first) for t in tracks if len(t) >= 4]
+                kept, warning = sift(video, thing, cards)
+                texts.append(f"About {sum(kept)} {thing} sightings on {when}.")
+            right, wrong = _apart(cards, kept)
+            hits += right
+            doubtful += wrong
+            warnings.add(warning)
             continue
         there = occupied(frames, [tuple(p) for p in zone["points"]], BRIDGE)
         spans = empty(there, len(frames)) if form.ask == "missing" else there
@@ -117,4 +123,7 @@ def answer(store: Store, look, form: Form, question: str) -> dict | None:
                  for a, b in long]
     if waiting:
         texts.append(f"{_note(waiting)}.")
-    return reply(" ".join(texts), hits)
+    if doubtful:
+        texts.append(f"{len(doubtful)} more looked like something else and are listed apart.")
+    texts += sorted(w for w in warnings if w)
+    return reply(" ".join(texts), hits) | {"doubtful": doubtful[:SHOW]}

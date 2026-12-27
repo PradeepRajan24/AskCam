@@ -1,4 +1,5 @@
-"""A typed question, turned by a small model on this Mac into a fixed form that code can run."""
+"""The small model on this Mac: reads a typed question into a fixed form, and looks again at what was found."""
+import base64
 import json
 import re
 from dataclasses import dataclass
@@ -62,17 +63,32 @@ def _schema(zones: list[str]) -> dict:
     }
 
 
-def read_question(question: str, zones: list[str], client: httpx.Client | None = None) -> Form:
+def _chat(client: httpx.Client | None, message: dict, schema: dict) -> str:
     client = client or httpx.Client(base_url="http://127.0.0.1:11434", timeout=120)
-    prompt = PROMPT.format(zones=", ".join(zones) or "none", question=question)
     try:
         response = client.post("/api/chat", json={
-            "model": MODEL, "messages": [{"role": "user", "content": prompt}], "format": _schema(zones),
+            "model": MODEL, "messages": [{"role": "user", **message}], "format": schema,
             "stream": False, "think": False, "options": {"temperature": 0}})
         response.raise_for_status()
-        content = response.json()["message"]["content"]
+        return response.json()["message"]["content"]
     except (httpx.HTTPError, KeyError, ValueError) as error:
         raise NoModel(str(error)) from error
+
+
+def looks_like(picture: bytes, word: str, client: httpx.Client | None = None) -> bool:
+    """A second look at something the detector found: it names the nearest thing when the asked one is absent."""
+    schema = {"type": "object", "properties": {"answer": {"enum": ["yes", "no"]}}, "required": ["answer"]}
+    content = _chat(client, {"content": f"Is the main thing in this picture a {word}?",
+                             "images": [base64.b64encode(picture).decode()]}, schema)
+    try:
+        return {"yes": True, "no": False}[json.loads(content)["answer"]]
+    except (ValueError, KeyError, TypeError) as error:
+        raise NoModel(f"unreadable reply: {content}") from error
+
+
+def read_question(question: str, zones: list[str], client: httpx.Client | None = None) -> Form:
+    prompt = PROMPT.format(zones=", ".join(zones) or "none", question=question)
+    content = _chat(client, {"content": prompt}, _schema(zones))
     try:
         row = json.loads(content)
         form = Form(row["ask"], (row.get("thing") or "").strip().lower(), row.get("zone"),

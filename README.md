@@ -12,6 +12,10 @@ Ask: counting, finding and area questions are read by `qwen3.5:4b` in Ollama on 
 (`ollama pull qwen3.5:4b`, 4 GB); about 70% of unseen questions were read correctly, so check the "Read as" line.
 Accuracy check: `uv run python -m eval.forms forms-fresh.json`.
 
+Finds and line crossings get a second look from the same model (about a second each, once). Rejected ones are
+listed apart under "Probably something else"; in a trial it was right 21 times in 25, weakest on very small things.
+Area times and alerts are not checked this way.
+
 Alerts: draw an area, then ask to be told when a thing is in it, or missing from it, for some minutes. A new
 monitor, and a new video on a monitored camera, are looked through by themselves.
 

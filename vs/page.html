@@ -147,6 +147,7 @@ document.getElementById('ask').onsubmit = async (event) => {
   results.append(el('p', data.text));
   show('Matches', data.hits, '');
   show('Could not be judged', data.unclear, '');
+  show('Probably something else', data.doubtful || [], '');
 };
 
 const pick = document.querySelector('#count select'), canvas = document.getElementById('draw');
@@ -218,6 +219,7 @@ async function loadSearches() {
         if (!data) return;
         results.replaceChildren(el('p', data.text));
         show('Seen', data.hits, '');
+        show('Probably something else', data.doubtful, '');
       };
       row.append(button, ' ');
     }

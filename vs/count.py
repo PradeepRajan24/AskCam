@@ -3,18 +3,21 @@ import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, confloat
 
 from vs.find import FPS, frame, load_finder, scan
+from vs.form import NoModel
 from vs.media import cut_clip
 from vs.store import Store
 from vs.zones import crossings, empty, follow, occupied
 
 BRIDGE = 3 * FPS  # pictures a thing may be missed for and still count as there
 SHOW = 200
+CHECKS = 200  # new second looks in one answer, about a second each
 
 
 class ZoneIn(BaseModel):
@@ -55,11 +58,13 @@ def _hit(video, label: str, first: int, last: int, poster: str = "") -> dict:
 
 
 def _thing(video, search_id: int, track: list, label: str, at: int | None = None, offset: int = 0) -> dict:
-    """A followed thing as a card; offset is where the track's picture 0 sits in the video."""
+    """A followed thing as a card; offset is where the track's picture 0 sits in the video.
+
+    "at_box" is the picture it was cut from, taken off again by sift()."""
     number, box = next((p for p in track if at is None or p[0] >= at), track[-1])
     middle = (number if at is None else at) + offset
     poster = f"/seen/{search_id}/{number + offset}?x={box[0]}&y={box[1]}&w={box[2]}&h={box[3]}"
-    return _hit(video, label, max(middle - 4, 0), middle + 4, poster)
+    return _hit(video, label, max(middle - 4, 0), middle + 4, poster) | {"at_box": (number + offset, box[:4])}
 
 
 def _note(waiting: list[dict | None]) -> str:
@@ -73,8 +78,12 @@ def _note(waiting: list[dict | None]) -> str:
     return f"{count} still being looked through{f' ({round(100 * done / total)}%)' if total else ''}"
 
 
-def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> tuple[Callable, Callable[[str], None]]:
-    """Adds the routes; returns how to start a scan, and what to call when a camera gets a new video."""
+def _apart(cards: list[dict], kept: list[bool]) -> tuple[list[dict], list[dict]]:
+    return [c for c, ok in zip(cards, kept) if ok], [c for c, ok in zip(cards, kept) if not ok]
+
+
+def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) -> tuple[Callable, ...]:
+    """Adds the routes; returns how to start a scan, what to call when a camera gets a new video, and the second look at finds."""
     app.state.finder = finder
     # one scan at a time: the model needs the whole machine
     run = run or ThreadPoolExecutor(max_workers=1).submit
@@ -104,6 +113,31 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> tuple[Calla
         for word in {m["word"] for m in store.monitors() if m["zone_id"] in zones}:
             for video in store.videos(camera):
                 look(video, word)
+
+    def cut(video, number: int, box) -> Path:
+        x, y, w, h = box
+        out = store.data_dir / "frames" / f"{video.id[:12]}-{number}-{x}-{y}-{w}-{h}.jpg"
+        return out if out.exists() else frame(video.path, number / FPS, out, box)
+
+    def sift(video, word: str, cards: list[dict]) -> tuple[list[bool], str]:
+        """Which cards really show the word, and a warning if that could not be asked."""
+        kept, warning, asked = [], "", 0
+        for card in cards:
+            number, box = card.pop("at_box")
+            key = f"{video.id}-{number}-{box}"
+            ok = store.seen_check(key, word) if checker else True
+            if ok is None and asked >= CHECKS:
+                warning = warning or f"Only the first {CHECKS} were double-checked; ask again to check more."
+            elif ok is None and not warning:
+                asked += 1
+                try:
+                    ok = checker(cut(video, number, box).read_bytes(), word)
+                    store.save_seen_check(key, word, ok)
+                except NoModel as error:
+                    logging.warning("Finds not double-checked: %s", error)
+                    warning = "These are not double-checked: the model on this Mac did not answer."
+            kept.append(ok is not False)
+        return kept, warning
 
     def known_video(video_id: str):
         video = store.video(video_id)
@@ -196,11 +230,14 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> tuple[Calla
         video, word = known_video(search["video_id"]), search["word"]
         frames = store.search_frames(search_id)
         tracks = follow(frames)
+        doubtful, warning = [], ""
 
         if zone is None:
             seen = [n for n, t in enumerate(tracks) if len(t) >= 4]
-            text = f"About {len(seen)} separate {word} sightings. One thing lost and found again counts twice."
-            hits = [_thing(video, search_id, tracks[n], word) for n in seen]
+            cards = [_thing(video, search_id, tracks[n], word) for n in seen]
+            kept, warning = sift(video, word, cards)
+            hits, doubtful = _apart(cards, kept)
+            text = f"About {len(hits)} separate {word} sightings. One thing lost and found again counts twice."
         else:
             drawn = next((z for z in store.zones() if z["id"] == zone and z["camera"] == video.camera), None)
             if not drawn:
@@ -208,10 +245,13 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> tuple[Calla
             points, name = [tuple(p) for p in drawn["points"]], drawn["name"]
             if len(points) == 2:
                 over = crossings(tracks, points)
+                cards = [_thing(video, search_id, tracks[n], f"{word} crossing {name}", at) for at, _, n in over]
+                kept, warning = sift(video, word, cards)
+                hits, doubtful = _apart(cards, kept)
+                over = [o for o, ok in zip(over, kept) if ok]
                 ways = sum(way > 0 for _, way, _ in over), sum(way < 0 for _, way, _ in over)
                 text = (f"About {len(over)} {word} crossed {name} ({max(ways)} one way, {min(ways)} the other). "
                         "Check the pictures: other things can be taken for it.")
-                hits = [_thing(video, search_id, tracks[n], f"{word} crossing {name}", at) for at, _, n in over]
             else:
                 there = occupied(frames, points, BRIDGE)
                 gaps = empty(there, len(frames))
@@ -221,17 +261,19 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> tuple[Calla
                 hits = [_hit(video, f"{word} in {name} for {_length((b - a) / FPS)}", a, b) for a, b in there]
                 if gaps:
                     hits.insert(0, _hit(video, f"empty for {_length((longest[1] - longest[0]) / FPS)}", *longest))
+        if doubtful:
+            text += f" {len(doubtful)} more looked like something else and are listed apart."
+        text = f"{text} {warning}".strip()
         if search["status"] != "done":
             text = f"Not finished ({search['done']} of {search['total']} pictures), so this covers only the start. {text}"
-        return {"text": text, "hits": hits[:SHOW]}
+        return {"text": text, "hits": hits[:SHOW], "doubtful": doubtful[:SHOW]}
 
     @app.get("/seen/{search_id}/{number}")
     async def seen(search_id: int, number: int, x: float, y: float, w: float, h: float):
         video = known_video(known_search(search_id)["video_id"])
         if not (0 <= number <= video.duration_s * FPS and all(-0.01 <= v <= 1.01 for v in (x, y, w, h))):
             raise HTTPException(404, "Picture not found")
-        out = store.data_dir / "frames" / f"{video.id[:12]}-{number}-{x}-{y}-{w}-{h}.jpg"
-        return FileResponse(frame(video.path, number / FPS, out, (x, y, w, h)))
+        return FileResponse(cut(video, number, (x, y, w, h)))
 
     @app.get("/moment/{video_id}/{start}/{end}")
     async def moment(video_id: str, start: int, end: int):
@@ -241,4 +283,4 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None) -> tuple[Calla
         path = cut_clip(video, start, end, store.data_dir / "clips", f"{video.id[:12]}-t{start}-{end}")
         return FileResponse(path, media_type="video/mp4")
 
-    return look, watch
+    return look, watch, sift
