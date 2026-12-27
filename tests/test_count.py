@@ -72,12 +72,6 @@ def test_a_failed_scan_says_so_and_can_be_run_again(app, store):
     assert scan(app) == first and app.get("/searches").json()["searches"][0]["status"] == "done"
 
 
-def test_a_scan_cut_off_by_a_restart_is_not_shown_as_running(app, store):
-    store.add_search(app.video, "box")
-    create_app(store, FakeWorker())
-    assert [s["status"] for s in app.get("/searches").json()["searches"]] == ["failed"]
-
-
 @pytest.mark.parametrize("points", [[[0.1, 0.1]], [[0.1, 0.1], [2, 0.5]], [[0.1, 0.1]] * 21],
                          ids=["one_point", "outside_the_picture", "too_many"])
 def test_a_bad_zone_is_refused(app, points):
@@ -105,8 +99,8 @@ def test_a_picture_to_draw_on(app):
 LEFT = [[0, 0], [0.45, 0], [0.45, 1], [0, 1]]
 
 
-def monitor(app, minutes, missing, word="sack", points=LEFT, camera="belt cam"):
-    area = zone(app, points, name="loading", camera=camera).json()["id"]
+def monitor(app, minutes, missing, word="sack", points=LEFT, camera="belt cam", name="loading"):
+    area = zone(app, points, name=name, camera=camera).json()["id"]
     return app.post("/monitors", json={"word": word, "zone_id": area, "missing": missing, "minutes": minutes})
 
 
@@ -148,7 +142,7 @@ def test_a_monitor_says_when_it_could_not_look(app):
 def test_removing_a_monitor_or_its_zone_stops_the_alerts(app):
     first = monitor(app, 0.1, True).json()["id"]
     app.delete(f"/monitors/{first}")
-    monitor(app, 0.1, True)
+    monitor(app, 0.1, True, name="bay")
     app.delete(f"/zones/{app.get('/zones').json()['zones'][-1]['id']}")
     assert app.get("/alerts").json() == {"monitors": [], "hits": [], "doubtful": []}
 

@@ -52,7 +52,7 @@ def test_time_in_a_drawn_area(make, asked, question, answer):
 
 def test_a_scan_still_running_says_so(make):
     text = ask(make(Form("crossed", "sack", "belt"), run=lambda job: None)).json()["text"]
-    assert "Looking through 1 video for sack" in text and "ask again" in text
+    assert "Looking through 1 video for sack" in text and "still being looked through" in text
 
 
 def test_a_plural_reuses_the_scan_already_done(make, store):

@@ -227,6 +227,15 @@ class Store:
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO seen_checks VALUES(?,?,?)", (picture, word, ok))
 
-    def stop_searches(self) -> None:
+    def remove_search(self, search_id: int) -> None:
         with self.db:
-            self.db.execute("UPDATE searches SET status = 'failed' WHERE status IN ('new', 'running')")
+            self.db.execute("DELETE FROM searches WHERE id = ?", (search_id,))
+
+    def remove_video(self, video_id: str) -> None:
+        """Forget a video and everything worked out from it. Files are the caller's business."""
+        with self.db:
+            self.db.execute(
+                "DELETE FROM checks_qwen38 WHERE track_id IN (SELECT id FROM tracks WHERE video_id = ?)", (video_id,))
+            self.db.execute("DELETE FROM seen_checks WHERE picture LIKE ?", (f"{video_id}-%",))
+            for table, column in (("tracks", "video_id"), ("searches", "video_id"), ("videos", "id")):
+                self.db.execute(f"DELETE FROM {table} WHERE {column} = ?", (video_id,))

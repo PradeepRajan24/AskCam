@@ -53,10 +53,15 @@ def _length(seconds: float) -> str:
     return f"{minutes}m{seconds:02d}s" if minutes else f"{seconds}s"
 
 
+class Cancelled(Exception):
+    """The scan was removed while it ran."""
+
+
 def _hit(video, label: str, first: int, last: int, poster: str = "") -> dict:
     """Pictures first to last of a video, as a card with a clip."""
     start, end = first // FPS, max(last // FPS, first // FPS + 1)
     return {"label": label, "camera": video.camera, "clip": f"/moment/{video.id}/{start}/{end}", "poster": poster,
+            "video_id": video.id, "start": start,
             "at": (video.started_at + timedelta(seconds=start)).isoformat(timespec="seconds")}
 
 
@@ -90,26 +95,44 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
     app.state.finder = finder
     # one scan at a time: the model needs the whole machine
     run = run or ThreadPoolExecutor(max_workers=1).submit
-    store.stop_searches()
     busy, failed = set(), {}  # double-checks queued, and when one last could not run
 
     def job(search_id: int, video, word: str):
         writer = Store(store.data_dir)  # its own connection: this runs beside the web requests
+        def wanted():
+            now = writer.search(search_id)  # ids are reused, so the word and video must still match
+            return now if now and (now["video_id"], now["word"]) == (video.id, word) else None
+
+        def progress(frames, total):
+            if not wanted():
+                raise Cancelled
+            writer.save_search(search_id, "running", total, frames)
+
         try:
+            if not (now := wanted()) or now["status"] == "done":
+                return
             app.state.finder = app.state.finder or load_finder()
-            scan(video, word, app.state.finder,
-                 lambda frames, total: writer.save_search(search_id, "running", total, frames))
+            scan(video, word, app.state.finder, progress, writer.search_frames(search_id))
             writer.finish_search(search_id, "done")
+        except Cancelled:
+            logging.info("Scan %s was removed", search_id)
         except Exception:
             logging.exception("Scan %s failed", search_id)
             writer.finish_search(search_id, "failed")
 
-    def look(video, word: str) -> int:
+    def queue(search_id: int, video, word: str) -> None:
+        store.finish_search(search_id, "running")
+        run(lambda: job(search_id, video, word))
+
+    def look(video, word: str, retry: bool = True) -> int:
         """Start scanning, unless this video was or is being looked through for this word."""
+        old = None if retry else next(
+            (s for s in store.searches() if s["video_id"] == video.id and s["word"] == word), None)
+        if old:
+            return old["id"]
         search = store.add_search(video.id, word)
         if search["status"] == "new":
-            store.finish_search(search["id"], "running")
-            run(lambda: job(search["id"], video, word))
+            queue(search["id"], video, word)
         return search["id"]
 
     def watch(camera: str) -> None:
@@ -204,12 +227,6 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
             raise HTTPException(404, "Search not found")
         return search
 
-    @app.get("/videos")
-    async def videos():
-        return {"videos": [{"id": v.id, "camera": v.camera, "name": v.path.name,
-                            "at": v.started_at.isoformat(timespec="seconds"), "seconds": v.duration_s}
-                           for v in store.videos()]}
-
     @app.get("/frame/{video_id}")
     async def picture(video_id: str, at: float = 0):
         video = known_video(video_id)
@@ -222,6 +239,9 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
 
     @app.post("/zones")
     async def add_zone(body: ZoneIn):
+        camera, name = body.camera.strip(), body.name.strip()
+        if any(z["camera"] == camera and z["name"].lower() == name.lower() for z in store.zones()):
+            raise HTTPException(400, f"{camera} already has a zone called {name}.")
         return {"id": store.add_zone(body.camera.strip(), body.name.strip(), body.points)}
 
     @app.post("/monitors")
@@ -289,6 +309,11 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
     @app.get("/searches")
     async def searches():
         return {"searches": store.searches()}
+
+    @app.delete("/searches/{search_id}")
+    async def remove_search(search_id: int):
+        store.remove_search(search_id)
+        return {}
 
     @app.get("/searches/{search_id}")
     async def result(search_id: int, zone: int | None = None):
@@ -386,5 +411,9 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
             raise HTTPException(404, "Footage not found")
         path = cut_clip(video, start, end, store.data_dir / "clips", f"{video.id[:12]}-t{start}-{end}")
         return FileResponse(path, media_type="video/mp4")
+
+    for search in store.searches():  # scans a restart cut off carry on
+        if search["status"] in ("new", "running") and (video := store.video(search["video_id"])):
+            queue(search["id"], video, search["word"])
 
     return look, watch, sift, screen

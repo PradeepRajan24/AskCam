@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -11,25 +12,21 @@ from vs.find import pod_first
 from vs.answer import answer
 from vs.count import add_routes
 from vs.form import NoModel, looks_like, read_question
-from vs.index import index_video
-from vs.media import BadVideo, cut_clip
+from vs.media import cut_clip
 from vs.query import Hit, _about_seats, ask, similar
 from vs.seats import Empty, seats_for
 from vs.reid import WEIGHTS, load_embedder
 from vs.store import Store
+from vs.videos import add_video_routes
 from vs.worker_api import HttpWorker, Worker, WorkerError, WorkerUnavailable
 
-PAGE = Path(__file__).with_name("page.html")
-
-
-class VideoIn(BaseModel):
-    path: str
-    camera: str
-    started_at: datetime
+SITE = Path(__file__).parents[1] / "web" / "dist"
 
 
 class QuestionIn(BaseModel):
     question: str
+    video_id: str | None = None
+    again: bool = False  # asked again while scans run: do not restart one that failed
 
 
 def _span(span: Empty) -> dict:
@@ -39,6 +36,7 @@ def _span(span: Empty) -> dict:
     return {
         "label": f"{span.seat.replace('-', ' ')} empty for {f'{length // 60}m{length % 60:02d}s' if length >= 60 else f'{length}s'}",
         "camera": span.video.camera, "at": at.isoformat(timespec="seconds"),
+        "video_id": span.video.id, "start": span.start,
         "clip": f"/footage/{span.video.id}/{span.start}/{span.end}/{span.seat.split('-')[-1]}",
     }
 
@@ -47,6 +45,7 @@ def _hit(hit: Hit) -> dict:
     return {
         "track_id": hit.track.id, "label": hit.track.label, "camera": hit.video.camera,
         "at": hit.at.isoformat(timespec="seconds"), "clip": f"/clips/{hit.track.id}",
+        "video_id": hit.video.id, "start": int(hit.track.start_s),
     }
 
 
@@ -70,28 +69,22 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
 
     look, watch, sift, screen = add_routes(app, store, finder, run, checker)
 
+    add_video_routes(app, store, worker, watch, embed, run)
+
     # ponytail: async handlers run one at a time, which keeps one SQLite connection safe for a single user
     @app.get("/")
     async def page():
-        return HTMLResponse(PAGE.read_text())
+        built = SITE / "index.html"
+        return HTMLResponse(built.read_text() if built.exists() else "Build the page first: cd web && npm install && npm run build")
 
-    @app.post("/videos")
-    async def add_video(body: VideoIn):
-        try:
-            video = store.add_video(Path(body.path).expanduser(), body.camera.strip(), body.started_at)
-        except BadVideo as error:
-            raise HTTPException(400, str(error)) from error
-        watch(video.camera)
-        if not video.indexed:
-            index_video(store, worker, video.id, embed=embed)
-        return {"people_and_vehicles": len(store.tracks([video.id]))}
+    app.mount("/assets", StaticFiles(directory=SITE / "assets", check_dir=False), name="assets")
 
     @app.post("/ask")
     async def question(body: QuestionIn):
         if reader and not _about_seats(body.question):
             try:
                 form = reader(body.question, sorted({z["name"] for z in store.zones()}))
-                measured = answer(store, look, sift, screen, form, body.question)
+                measured = answer(store, look, sift, screen, form, body.question, body.video_id, not body.again)
                 if measured:
                     return measured | {"unclear": []}
             except NoModel as error:

@@ -35,7 +35,8 @@ def _word(thing: str, known: set[str]) -> str:
     return next((w for w in (thing, thing.removesuffix("s"), thing.removesuffix("es")) if w in known), thing)
 
 
-def answer(store: Store, look, sift, screen, form: Form, question: str) -> dict | None:
+def answer(store: Store, look, sift, screen, form: Form, question: str,
+           video_id: str | None = None, retry: bool = True) -> dict | None:
     """None hands the question to the people pipeline."""
     if form.ask == "cannot":
         return {"text": "Cannot tell. I can count things crossing a line, time how long something is in an area "
@@ -59,23 +60,27 @@ def answer(store: Store, look, sift, screen, form: Form, question: str) -> dict 
     if form.ask == "crossed":
         zones = [z for z in zones if len(z["points"]) == 2]
         if not zones:
-            return reply("Draw a line under Find and count and name it, then ask using that name.")
+            return reply("Draw a line in the Zones tab and name it, then ask using that name.")
     elif form.ask != "seen":
         zones = [z for z in zones if len(z["points"]) > 2]
         if not zones:
-            return reply("Draw an area under Find and count and name it, then ask using that name.")
+            return reply("Draw an area in the Zones tab and name it, then ask using that name.")
 
     places = ([(video, None) for video in store.videos()] if form.ask == "seen"
               else [(video, z) for z in zones for video in store.videos(z["camera"])])
     places = [(v, z) for v, z in places if (w := _window(v, form, int(v.duration_s * FPS)))[0] < w[1]]
     if not places:
         return reply("No footage for that time.")
-    searches = [look(video, thing) for video, _ in places]
+    places = [(v, z) for v, z in places if video_id in (None, v.id)]
+    if not places:
+        return reply("That zone is on another camera. Choose all videos, or pick a video from that camera.")
+    searches = [look(video, thing, retry) for video, _ in places]
     found = {s["id"]: s for s in store.searches()}
     waiting = [found[i] for i in searches if found[i]["status"] != "done"]
+    pending = any(s["status"] in ("new", "running") for s in waiting)
     if len(waiting) == len(places):
-        return reply(f"Looking through {len(places)} video{'s' if len(places) > 1 else ''} for {thing}, about a "
-                     f"second a picture; ask again when it is done. {_note(waiting)}.")
+        start = f"Looking through {len(places)} video{'s' if len(places) > 1 else ''} for {thing}. " if pending else ""
+        return reply(f"{start}{_note(waiting)}.") | {"pending": pending}
 
     texts, hits, doubtful, warnings = [], [], [], set()
     asked = DURATION.search(question)
@@ -129,4 +134,4 @@ def answer(store: Store, look, sift, screen, form: Form, question: str) -> dict 
     if doubtful:
         texts.append(f"{len(doubtful)} more looked like something else and are listed apart.")
     texts += sorted(w for w in warnings if w)
-    return reply(" ".join(texts), hits) | {"doubtful": doubtful[:SHOW]}
+    return reply(" ".join(texts), hits) | {"doubtful": doubtful[:SHOW], "pending": pending}

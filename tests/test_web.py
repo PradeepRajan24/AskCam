@@ -16,7 +16,7 @@ TRACKS = [worker_track("a", vec=(1, 0)), worker_track("close", vec=(1, 0.1)), wo
 
 
 def client(store, worker):
-    return TestClient(create_app(store, worker), base_url="http://127.0.0.1")
+    return TestClient(create_app(store, worker, run=lambda job: job()), base_url="http://127.0.0.1")
 
 
 def add(app, video_file):
@@ -45,8 +45,10 @@ def test_ask_returns_clip_links_with_camera_and_time(store, video_file):
     assert app.get(hit["clip"]).headers["content-type"] == "video/mp4"
 
 
-def test_pod_down_returns_a_readable_message_and_keeps_the_video(store, video_file):
-    response = add(client(store, FakeWorker(down=True)), video_file)
+def test_a_question_that_needs_the_pod_returns_a_readable_message(store, video_file):
+    app = client(store, FakeWorker(down=True))
+    add(app, video_file)
+    response = app.post("/ask", json={"question": "who wore white?"})
     assert response.status_code == 503 and "Start the pod" in response.json()["detail"]
     assert [v.indexed for v in store.videos()] == [False]
 
@@ -69,7 +71,7 @@ def test_requests_for_another_host_name_are_refused(store):
 def test_find_this_person_says_which_matches_are_weak(store, video_file):
     worker = FakeWorker([worker_track("a"), worker_track("b"), worker_track("c")])
     looks = {b"a": (1.0, 0.0), b"b": (0.0, 1.0), b"c": (0.9, 0.1)}
-    app = TestClient(create_app(store, worker, lambda paths: [np.array(looks[p.read_bytes()]) for p in paths]),
+    app = TestClient(create_app(store, worker, lambda paths: [np.array(looks[p.read_bytes()]) for p in paths], run=lambda job: job()),
                      base_url="http://127.0.0.1")
     add(app, video_file)
     chosen = next(t for t in store.tracks([store.videos()[0].id]) if t.crops[0].read_bytes() == b"a")

@@ -55,16 +55,18 @@ def frame(video: Path, at: float, out: Path, box=None, mark=None) -> Path:
     return out
 
 
-def scan(video, word: str, finder, progress) -> None:
-    """Look for word in FPS pictures a second; progress(frames so far, total) as it goes."""
+def scan(video, word: str, finder, progress, done=()) -> None:
+    """Look for word in FPS pictures a second; progress(frames so far, total) as it goes.
+
+    done holds the pictures already looked at, so a scan cut off part way carries on."""
     with tempfile.TemporaryDirectory() as folder:
         subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(video.path), "-vf", f"fps={FPS}", "-q:v", "3",
                         f"{folder}/%06d.jpg"], check=True)
         pictures = sorted(Path(folder).glob("*.jpg"))
         total = len(pictures) or math.ceil(video.duration_s * FPS)
-        frames: list = []
+        frames = list(done)
         progress(frames, total)
         many = getattr(finder, "many", lambda batch, word: [finder(picture, word) for picture in batch])
-        for start in range(0, len(pictures), BATCH):
+        for start in range(len(frames), len(pictures), BATCH):
             frames.extend(many(pictures[start:start + BATCH], word))
             progress(frames, total)
