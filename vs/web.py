@@ -25,6 +25,7 @@ from vs.schedule import add_schedule
 from vs.query import Hit, _about_seats, ask, similar
 from vs.seats import Empty, seats_for
 from vs.reid import WEIGHTS, load_embedder
+from vs.summary import add_summary_routes
 from vs.store import Store
 from vs.videos import add_video_routes
 from vs.worker_api import HttpWorker, Worker, WorkerError, WorkerUnavailable
@@ -99,6 +100,7 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
     add_video_routes(app, store, worker, watch, embed, run)
     cameras = add_camera_routes(app, store, app.state.take_in, app.state.discard)
     add_dashboard_route(app, store, screen)
+    add_summary_routes(app, store, worker, app.state.agent_tools[2])
     executor, scan_now, measure = app.state.agent_tools
     launch = add_agent_routes(app, store, worker, executor, scan_now, measure, _hit)
     add_schedule(app, store, launch, app.state.current_alerts)

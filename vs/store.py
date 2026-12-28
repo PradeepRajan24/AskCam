@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS sent(mark TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS cameras(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, url TEXT NOT NULL,
   minutes INTEGER NOT NULL, keep_hours INTEGER NOT NULL, is_on INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS summaries(video_id TEXT PRIMARY KEY, text TEXT NOT NULL, by TEXT NOT NULL, made TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, question TEXT NOT NULL, plan TEXT NOT NULL);
 -- ponytail: the table is named for the checking model; rename it when the model changes
 CREATE TABLE IF NOT EXISTS checks_qwen38(
@@ -261,7 +262,7 @@ class Store:
             self.db.execute(
                 "DELETE FROM checks_qwen38 WHERE track_id IN (SELECT id FROM tracks WHERE video_id = ?)", (video_id,))
             self.db.execute("DELETE FROM seen_checks WHERE picture LIKE ?", (f"{video_id}-%",))
-            for table, column in (("tracks", "video_id"), ("searches", "video_id"), ("videos", "id")):
+            for table, column in (("tracks", "video_id"), ("searches", "video_id"), ("summaries", "video_id"), ("videos", "id")):
                 self.db.execute(f"DELETE FROM {table} WHERE {column} = ?", (video_id,))
 
     def add_agent(self, name: str, job: str, video_ids: list[str]) -> int:
@@ -367,3 +368,12 @@ class Store:
     def remove_camera(self, camera_id: int) -> None:
         with self.db:
             self.db.execute("DELETE FROM cameras WHERE id = ?", (camera_id,))
+
+    def summary(self, video_id: str) -> dict | None:
+        row = self.db.execute("SELECT text, by, made FROM summaries WHERE video_id = ?", (video_id,)).fetchone()
+        return dict(zip(("text", "by", "made"), row)) if row else None
+
+    def save_summary(self, video_id: str, text: str, by: str, made: datetime) -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO summaries VALUES(?,?,?,?)",
+                            (video_id, text, by, made.isoformat(timespec="seconds")))

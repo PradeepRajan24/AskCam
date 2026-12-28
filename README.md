@@ -60,3 +60,7 @@ An agent can run every day at a set time (this Mac's clock) or on each new video
 ## Live cameras
 
 Add a camera's RTSP or HTTP address in the Live tab. ffmpeg saves the feed in pieces (5 minutes unless changed) and each piece is treated as an uploaded video, so results arrive a piece behind, and an alert needing longer than a piece never fires. Recordings older than the kept hours are deleted, and recording pauses under 5 GB free. It records only while the app is open. The address, password included, is stored unencrypted in `data/index.db`. Without the pod, checking a minute of video can take longer than a minute, so a busy feed falls behind.
+
+## Incident report and video summary
+
+"Add to report" on any find or alert, or "Add this moment" while watching, collects items in the Report tab (kept in this browser). The download is one HTML file with the clips inside, so whoever gets it sees the footage. In Search, "Summarise this video" writes a few paragraphs from eight pictures of the video and the counts from your searches, using the pod's model if it is up and the small local one if not.

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { api, useAction } from './api.js'
 import Ask from './Ask.jsx'
+import { addItem, fromMoment } from './basket.js'
 import { clock, Error_, VideoPicker } from './bits.jsx'
 import Player, { COLOURS } from './Player.jsx'
+import Summary from './Summary.jsx'
 
 const IDEAS = ['person', 'car', 'truck', 'box', 'bag']
 const WORD = /^[\p{L}\p{N}_ '-]{2,40}$/u
@@ -93,6 +95,7 @@ export default function Search({ videos, video, onVideo, zones, searches, refres
           key={video.id}
           videoId={video.id}
           jump={jump}
+          onKeep={(seconds) => addItem(fromMoment(video, seconds))}
           shapes={shapes}
           things={found.filter((f) => f.play && !hidden.includes(f.search.word)).map((f) => ({ ...f.play, colour: COLOURS[f.search.id % COLOURS.length] }))}
         />
@@ -130,6 +133,7 @@ export default function Search({ videos, video, onVideo, zones, searches, refres
           ))}
         </ul>
         {found.length > 0 && shapes.length === 0 && <p className="hint">To count crossings or time spent somewhere, <a href="#zones">draw a zone on this camera</a>.</p>}
+        <Summary key={video.id} videoId={video.id} />
       </section>
       <Ask ask={ask} video={video} onOpen={open} />
     </div>

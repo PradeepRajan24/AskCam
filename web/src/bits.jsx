@@ -1,3 +1,5 @@
+import { addItem, fromHit, useBasket } from './basket.js'
+
 export const clock = (seconds) => {
   const s = Math.floor(seconds), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
   return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`
@@ -25,6 +27,7 @@ export const VideoPicker = ({ videos, value, onChange }) => (
 
 /** Finds and alerts, each with a picture and a way into the player. */
 export function Hits({ hits, onOpen, extra }) {
+  const picked = useBasket()
   return (
     <ul className="hits">
       {hits.map((hit, i) => (
@@ -35,6 +38,9 @@ export function Hits({ hits, onOpen, extra }) {
               <strong>{hit.label}{hit.match === 'unsure' ? ' (unsure, several people look like this)' : hit.match ? ` (${hit.match} match)` : ''}</strong>
               <small>{hit.camera}, {day(hit.at)}</small>
             </span>
+          </button>
+          <button type="button" className="quiet pick" disabled={picked.some((item) => item.key === hit.clip)} onClick={() => addItem(fromHit(hit))}>
+            {picked.some((item) => item.key === hit.clip) ? 'In the report' : 'Add to report'}
           </button>
           {extra?.(hit)}
         </li>

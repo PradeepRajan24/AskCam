@@ -4,6 +4,7 @@ import Alerts from './Alerts.jsx'
 import Connect from './Connect.jsx'
 import Dashboard from './Dashboard.jsx'
 import Live from './Live.jsx'
+import Report from './Report.jsx'
 import { usePoll } from './api.js'
 import { useAsk } from './Ask.jsx'
 import { Empty, Error_ } from './bits.jsx'
@@ -11,8 +12,9 @@ import Search from './Search.jsx'
 import Videos from './Videos.jsx'
 import Zones from './Zones.jsx'
 
-const TABS = ['dashboard', 'live', 'search', 'agents', 'alerts', 'zones', 'videos', 'connect']
+const TABS = ['dashboard', 'live', 'search', 'agents', 'alerts', 'zones', 'videos', 'report', 'connect']
 const ICONS = {
+  report: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7',
   live: 'M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4',
   dashboard: 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',
   connect: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
@@ -86,6 +88,7 @@ export default function App() {
         {tab === 'alerts' && <Alerts zones={zones} alerts={alerts} refresh={refreshAlerts} open={open} preset={preset} />}
         {tab === 'zones' && needsVideo(video && <Zones videos={videos} video={video} onVideo={pick} zones={zones} refresh={async () => { await refreshZones(); refreshAlerts() }} onAlert={(id) => { setPreset(id); location.hash = 'alerts' }} />)}
         {tab === 'connect' && <Connect />}
+        {tab === 'report' && <Report />}
         {tab === 'videos' && <Videos videos={videos} refresh={refreshVideos} open={open} />}
       </main>
     </>

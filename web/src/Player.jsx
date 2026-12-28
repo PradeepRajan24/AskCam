@@ -48,7 +48,7 @@ function paint(video, canvas, things, shapes) {
 }
 
 /** The video with boxes and zones drawn over it. drawing is "area", "line" or null. */
-export default function Player({ videoId, things = [], shapes = [], drawing = null, onDrawn, jump }) {
+export default function Player({ videoId, things = [], shapes = [], drawing = null, onDrawn, jump, onKeep }) {
   const video = useRef(), canvas = useRef(), start = useRef(null), live = useRef({})
   const [broken, setBroken] = useState(false)
   const [draft, setDraft] = useState([])
@@ -115,6 +115,7 @@ export default function Player({ videoId, things = [], shapes = [], drawing = nu
           }}
         />
       </div>
+      {onKeep && !broken && <button type="button" className="quiet keep" onClick={() => onKeep(video.current.currentTime)}>Add this moment to the report</button>}
       {broken && <p className="error" role="alert">This browser cannot play this video. Convert it to H.264 MP4 and add it again. Scans still work on it.</p>}
     </>
   )

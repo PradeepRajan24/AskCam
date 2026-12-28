@@ -169,6 +169,16 @@ textarea { resize: vertical; font-size: 14px; color: var(--ink); }
 .camera header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 .camera small { color: var(--soft); overflow-wrap: anywhere; }
 
+.summary { margin-top: 1.25rem; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.25rem; }
+.summary p { max-width: 68ch; }
+.summary small { color: var(--soft); }
+.keep, .pick { align-self: flex-start; margin-top: .4rem; }
+.picked { list-style: none; padding: 0; max-width: 60rem; }
+.picked li { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: .75rem; margin-bottom: .5rem; }
+.picked img { width: 10rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; }
+.picked li > div { flex: 1; min-width: 12rem; display: flex; flex-direction: column; gap: .3rem; }
+.picked small { color: var(--soft); }
+
 @media (prefers-reduced-motion: reduce) { button, .button { transition: none; } }
 
 @media (max-width: 1100px) {
