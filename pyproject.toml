@@ -11,6 +11,7 @@ dependencies = [
     "torch>=2.16.0",
     "pillow>=13.0.0",
     "transformers>=4.50",
+    "mcp>=2.4.1",
 ]
 
 [dependency-groups]

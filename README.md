@@ -44,3 +44,11 @@ Person matching runs on the Mac. Put the "ViT-CLIP-ReID" MSMT17 model from githu
 ## Agents
 
 The Agents tab takes any job in your own words. A model on the pod picks tools one at a time (find, count in a zone, look at a moment, ask about people) and reports with proof. Tools only read and search. It needs a pod started with `AGENT_ONLY=1` (see pod/README.md) and the tunnel on 8765; without one you can save agents but not run them.
+
+## Connect an AI tool (MCP)
+
+With the app running, add it to Claude Code:
+
+    claude mcp add video-search -- uv run --directory /Users/navtech/Downloads/own python -m vs.mcp_server
+
+It offers `videos`, `find`, `ask`, `look` and `alerts`, which only read and search. What it returns, pictures included, goes to that AI tool's provider. It is for this Mac only: there is no login.
