@@ -66,6 +66,9 @@ export default function Dashboard({ alerts, open }) {
       <Error_>{down}</Error_>
       <dl className="tiles">{tiles.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
 
+      <h2>Latest alerts</h2>
+      {hits.length === 0 ? <p className="hint">No alerts. <a href="#alerts">Set a rule</a> to watch an area.</p> : <Hits hits={hits.slice(0, 3)} onOpen={open} />}
+
       {!word ? (
         <Empty title="Nothing has been looked for yet">
           <p>Search a video for something, such as "person" or "box", and its numbers appear here.</p>
@@ -75,7 +78,7 @@ export default function Dashboard({ alerts, open }) {
         <>
           <section className="panel">
             <div className="heading">
-              <h2>Busiest hours: average {word} visible</h2>
+              <h2>Busiest hours: how many of "{word}" are in view, on average</h2>
               <select value={word} onChange={(e) => setChosen(e.target.value)} aria-label="Thing to chart">
                 {data.things.map((thing) => <option key={thing}>{thing}</option>)}
               </select>
@@ -85,7 +88,7 @@ export default function Dashboard({ alerts, open }) {
           <div className="two">
             <Table title="Line crossings" head={['Line', 'Camera', 'Thing', 'Crossed']} none="Draw a counting line in Zones to see crossings."
               rows={data.lines.map((l) => [l.zone, l.camera, l.word, l.crossed])} />
-            <Table title="Time spent in areas" head={['Area', 'Camera', 'Thing', 'There', 'Of']} none="Draw an area in Zones to see time spent."
+            <Table title="Time spent in areas" head={['Area', 'Camera', 'Thing', 'Time there', 'Video length']} none="Draw an area in Zones to see time spent."
               rows={data.areas.map((a) => [a.zone, a.camera, a.word, clock(a.seconds), clock(a.of)])} />
           </div>
           <Table title="Most seen at one moment" head={['Camera', 'Recorded', 'Thing', 'Most']} none="Nothing seen."
@@ -93,9 +96,6 @@ export default function Dashboard({ alerts, open }) {
               <button type="button" className="quiet" onClick={() => open(s.video_id)}>{s.camera}</button>, day(s.at), s.word, s.most])} />
         </>
       )}
-
-      <h2>Latest alerts</h2>
-      {hits.length === 0 ? <p className="hint">No alerts. <a href="#alerts">Set a rule</a> to watch an area.</p> : <Hits hits={hits.slice(0, 5)} onOpen={open} />}
     </div>
   )
 }

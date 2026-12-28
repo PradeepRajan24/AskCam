@@ -6,8 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from time import monotonic
+from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, confloat, conint, model_validator
 
@@ -262,7 +264,12 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
     async def picture(video_id: str, at: float = 0):
         video = known_video(video_id)
         at = min(max(at, 0), max(video.duration_s - 1, 0))
-        return FileResponse(frame(video.path, at, store.data_dir / "frames" / f"{video.id[:12]}-{at:.1f}.jpg"))
+        out = store.data_dir / "frames" / f"{video.id[:12]}-{at:.1f}.jpg"
+        if not out.exists():
+            part = out.with_name(f"{uuid4().hex}.jpg")  # two askers must not write the same file
+            await run_in_threadpool(frame, video.path, at, part)
+            part.replace(out)
+        return FileResponse(out)
 
     @app.get("/zones")
     async def zones():
@@ -445,7 +452,11 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
         if not (0 <= number <= video.duration_s * FPS and all(-0.01 <= v <= 1.01 for v in (x, y, w, h))):
             raise HTTPException(404, "Picture not found")
         out = store.data_dir / "frames" / f"{video.id[:12]}-{number}-{x}-{y}-{w}-{h}-marked.jpg"
-        return FileResponse(out if out.exists() else frame(video.path, number / FPS, out, mark=(x, y, w, h)))
+        if not out.exists():
+            part = out.with_name(f"{uuid4().hex}.jpg")
+            await run_in_threadpool(frame, video.path, number / FPS, part, mark=(x, y, w, h))
+            part.replace(out)
+        return FileResponse(out)
 
     @app.get("/moment/{video_id}/{start}/{end}")
     async def moment(video_id: str, start: int, end: int):

@@ -6,6 +6,7 @@ import Notify from './Notify.jsx'
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const WHEN = { '': ['Every day', []], weekdays: ['Weekdays', [0, 1, 2, 3, 4]], weekends: ['Weekends', [5, 6]], ...Object.fromEntries(DAYS.map((d, i) => [d, [`${d} only`, [i]]])) }
 
+const lasting = (minutes) => (minutes < 1 ? `${Math.round(minutes * 60)} s` : `${minutes} min`)
 const hours = (m) => [m.from && `${m.from} to ${m.to}`, m.days.length > 0 && m.days.map((d) => DAYS[d]).join(', ')].filter(Boolean).join(', ')
 
 export default function Alerts({ zones, alerts, refresh, open, preset }) {
@@ -18,6 +19,36 @@ export default function Alerts({ zones, alerts, refresh, open, preset }) {
   return (
     <div className="page">
       <h1>Alerts</h1>
+      {alerts?.monitors.length > 0 && (
+        <>
+          <h2>Raised ({alerts.hits.length})</h2>
+          {alerts.hits.length === 0 && <p className="hint">Nothing has set these rules off.</p>}
+          <Hits hits={alerts.hits} onOpen={open} />
+          {alerts.doubtful.length > 0 && (
+            <details>
+              <summary>Left out as probably something else ({alerts.doubtful.length})</summary>
+              <Hits hits={alerts.doubtful} onOpen={open} />
+            </details>
+          )}
+          <h2>Rules</h2>
+          <table>
+            <thead><tr><th>When</th><th>Camera</th><th>State</th><th /></tr></thead>
+            <tbody>
+              {alerts.monitors.map((m) => (
+                <tr key={m.id}>
+                  <td>{m.word} {m.missing ? 'is missing from' : 'is in'} {m.zone}{m.minutes > 0 && ` for ${lasting(m.minutes)}`}{hours(m) && `, ${hours(m)}`}</td>
+                  <td>{m.camera}</td>
+                  <td>{m.note || 'Watching all its videos'}</td>
+                  <td>
+                    <button type="button" className="quiet" onClick={() => action.run(async () => { await api(`/monitors/${m.id}`, { method: 'DELETE' }); await refresh() })}>Remove</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {alerts?.monitors.length > 0 && areas.length > 0 && <h2>Add a rule</h2>}
       {areas.length === 0 ? (
         <Empty title="An alert watches an area">
           <p>Draw an area on a camera first, then say what should or should not be in it.</p>
@@ -60,35 +91,6 @@ export default function Alerts({ zones, alerts, refresh, open, preset }) {
       )}
       <Error_>{action.error}</Error_>
 
-      {alerts?.monitors.length > 0 && (
-        <>
-          <h2>Rules</h2>
-          <table>
-            <thead><tr><th>When</th><th>Camera</th><th>State</th><th /></tr></thead>
-            <tbody>
-              {alerts.monitors.map((m) => (
-                <tr key={m.id}>
-                  <td>{m.word} {m.missing ? 'is missing from' : 'is in'} {m.zone}{m.minutes > 0 && ` for ${m.minutes} min`}{hours(m) && `, ${hours(m)}`}</td>
-                  <td>{m.camera}</td>
-                  <td>{m.note || 'Watching all its videos'}</td>
-                  <td>
-                    <button type="button" className="quiet" onClick={() => action.run(async () => { await api(`/monitors/${m.id}`, { method: 'DELETE' }); await refresh() })}>Remove</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <h2>Raised ({alerts.hits.length})</h2>
-          {alerts.hits.length === 0 && <p className="hint">Nothing has set these rules off.</p>}
-          <Hits hits={alerts.hits} onOpen={open} />
-          {alerts.doubtful.length > 0 && (
-            <details>
-              <summary>Left out as probably something else ({alerts.doubtful.length})</summary>
-              <Hits hits={alerts.doubtful} onOpen={open} />
-            </details>
-          )}
-        </>
-      )}
       <Notify />
     </div>
   )

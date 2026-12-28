@@ -36,6 +36,15 @@ export default function Live() {
   return (
     <div className="page">
       <h1>Live cameras</h1>
+      <Error_>{action.error || down}</Error_>
+
+      {data && cameras.length === 0 ? (
+        <Empty title="No cameras yet">
+          <p>Use the stream address from your camera or recorder. A phone with an IP camera app works for trying it out.</p>
+        </Empty>
+      ) : (
+        <ul className="cameras">{cameras.map((camera) => <Camera key={camera.id} camera={camera} stamp={Math.floor(Date.now() / 2000)} call={call} />)}</ul>
+      )}
       <form
         className="add"
         onSubmit={async (event) => {
@@ -55,15 +64,6 @@ export default function Live() {
         <button disabled={action.busy}>Start recording</button>
         <p className="hint">Each piece becomes a video you can search and set alerts on, so results arrive a piece behind. An alert that needs more minutes than a piece is long will never fire. Recording stops when the app is closed.</p>
       </form>
-      <Error_>{action.error || down}</Error_>
-
-      {data && cameras.length === 0 ? (
-        <Empty title="No cameras yet">
-          <p>Use the stream address from your camera or recorder. A phone with an IP camera app works for trying it out.</p>
-        </Empty>
-      ) : (
-        <ul className="cameras">{cameras.map((camera) => <Camera key={camera.id} camera={camera} stamp={Math.floor(Date.now() / 2000)} call={call} />)}</ul>
-      )}
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import asyncio
 import io
 from datetime import datetime
 
@@ -165,3 +166,26 @@ def test_a_finds_picture_is_the_whole_frame_so_it_can_be_recognised(app):
     [hit] = app.get(f"/searches/{search}?zone={line}").json()["hits"]
     picture = Image.open(io.BytesIO(app.get(hit["poster"]).content))
     assert picture.size == (320, 240)
+
+
+def test_cutting_a_picture_does_not_hold_up_everything_else(app, monkeypatch):
+    held = []
+
+    def cut(path, at, out, **kwargs):
+        try:
+            asyncio.get_running_loop()
+            held.append(at)
+        except RuntimeError:
+            pass
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"jpg")
+        return out
+
+    monkeypatch.setattr("vs.count.frame", cut)
+    assert app.get(f"/frame/{app.video}?at=2").content == b"jpg" and held == []
+
+
+def test_a_picture_is_cut_once(app, monkeypatch):
+    first = app.get(f"/frame/{app.video}?at=3").content
+    monkeypatch.setattr("vs.count.frame", lambda *a, **k: pytest.fail("cut again"))
+    assert app.get(f"/frame/{app.video}?at=3").content == first

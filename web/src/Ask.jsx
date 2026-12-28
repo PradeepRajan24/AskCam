@@ -24,9 +24,22 @@ export function useAsk() {
   return { question, setQuestion, here, setHere, answer, setAnswer, action, send }
 }
 
-const EXAMPLES = ['How many boxes are there?', 'Can you find any forklifts?', 'Are there any bags?']
+const many = (word) => (word === 'person' ? 'people' : /(x|ch|s)$/.test(word) ? `${word}es` : `${word}s`)
 
-export default function Ask({ ask, video, onOpen }) {
+function examples(video, zones, monitors, searches) {
+  const words = searches.filter((s) => s.video_id === video.id).map((s) => s.word)
+  const counted = words.find((word) => word !== 'person') ?? 'person'
+  const lines = zones.filter((z) => z.camera === video.camera && z.points.length === 2)
+  const rules = monitors.filter((m) => m.camera === video.camera)
+  const made = [
+    ...lines.map((line) => `How many ${many(counted)} crossed the ${line.name}?`),
+    ...rules.map((m) => `How long was there no ${m.word} in the ${m.zone}?`),
+    ...rules.map((m) => `How long was the ${m.word} in the ${m.zone}?`),
+  ]
+  return made.length ? made.slice(0, 3) : ['Can you find any forklifts?', 'Are there any bags?']
+}
+
+export default function Ask({ ask, video, zones, monitors, searches, onOpen }) {
   const { question, setQuestion, here, setHere, answer, setAnswer, action, send } = ask
   const similar = (hit) => action.run(async () => {
     const data = await api(`/similar/${hit.track_id}`)
@@ -55,7 +68,9 @@ export default function Ask({ ask, video, onOpen }) {
       {!answer && !action.busy && (
         <div className="try">
           <p>Try asking</p>
-          {EXAMPLES.map((example) => <button key={example} type="button" onClick={() => setQuestion(example)}>{example}</button>)}
+          {examples(video, zones, monitors, searches).map((example) => (
+            <button key={example} type="button" onClick={() => { setQuestion(example); send({ question: example, video_id: here ? video.id : null }) }}>{example}</button>
+          ))}
         </div>
       )}
       {action.busy && !answer && <p role="status" className="hint">Reading the question and checking the finds. This can take a minute.</p>}

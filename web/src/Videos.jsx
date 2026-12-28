@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { api, useAction } from './api.js'
 import { clock, day, Error_ } from './bits.jsx'
 
+const plain = (name) => name.replace(/^[0-9a-f]{8}-/, '')
 const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19)
 
 function AddVideo({ videos, refresh, onAdded }) {
@@ -84,7 +85,7 @@ export default function Videos({ videos, refresh, open }) {
       <AddVideo videos={videos} refresh={refresh} onAdded={setAdded} />
       {fresh && (
         <p className="answer" role="status">
-          Added {fresh.name}. <button type="button" onClick={() => open(fresh.id)}>Search this video</button>
+          Added {plain(fresh.name)}. <button type="button" onClick={() => open(fresh.id)}>Search this video</button>
         </p>
       )}
       <Error_>{action.error}</Error_>
@@ -97,7 +98,7 @@ export default function Videos({ videos, refresh, open }) {
               {shown.map((v) => (
                 <tr key={v.id}>
                   <td>{v.camera}</td>
-                  <td className="file">{v.name}</td>
+                  <td className="file">{plain(v.name)}</td>
                   <td>{day(v.at)}</td>
                   <td>{clock(v.seconds)}</td>
                   <td>
@@ -113,7 +114,7 @@ export default function Videos({ videos, refresh, open }) {
                     <button
                       type="button"
                       className="quiet"
-                      onClick={() => window.confirm(`Remove ${v.name} and everything found in it? A file added by path stays on your Mac.`) && call(`/videos/${v.id}`, 'DELETE')}
+                      onClick={() => window.confirm(`Remove ${plain(v.name)} and everything found in it? A file added by path stays on your Mac.`) && call(`/videos/${v.id}`, 'DELETE')}
                     >
                       Remove
                     </button>

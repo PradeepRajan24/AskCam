@@ -16,8 +16,7 @@ function progress(search) {
   return search.total && search.done ? `Looking, ${Math.round((100 * search.done) / search.total)}%` : 'Waiting its turn'
 }
 
-function Lane({ search, play, seconds, hidden, onToggle, onSeek, onRetry, onRemove }) {
-  const colour = COLOURS[search.id % COLOURS.length]
+function Lane({ search, colour, play, seconds, hidden, onToggle, onSeek, onRetry, onRemove }) {
   const span = (from, to) => ({ left: `${(100 * from) / seconds}%`, width: `${Math.max((100 * (to - from)) / seconds, 0.25)}%`, background: colour })
   const counts = play?.zones.map((zone) => zone.text).join(', ')
   const note = play?.note && play.note[0].toUpperCase() + play.note.slice(1)
@@ -44,7 +43,7 @@ function Lane({ search, play, seconds, hidden, onToggle, onSeek, onRetry, onRemo
       {said && <span className="said">{said}</span>}
       <span className="actions">
         {play?.tracks.length > 0 && (
-          <button type="button" className="quiet" onClick={() => onSeek(play.tracks[0][0][0] / play.fps)}>First, {clock(play.tracks[0][0][0] / play.fps)}</button>
+          <button type="button" className="quiet" onClick={() => onSeek(play.tracks[0][0][0] / play.fps)}>First seen {clock(play.tracks[0][0][0] / play.fps)}</button>
         )}
         {search.status === 'failed' && <button type="button" className="quiet" onClick={onRetry}>Retry</button>}
         <button type="button" className="quiet" onClick={onRemove}>{search.status === 'done' || search.status === 'failed' ? 'Remove' : 'Stop'}</button>
@@ -72,7 +71,7 @@ function usePlays(searches) {
   return plays
 }
 
-export default function Search({ videos, video, onVideo, zones, searches, refresh, jump, seek, open, ask }) {
+export default function Search({ videos, video, onVideo, zones, monitors, searches, refresh, jump, seek, open, ask }) {
   const [words, setWords] = useState('')
   const [hidden, setHidden] = useState([])
   const [boxes, setBoxes] = useState(true)
@@ -81,8 +80,9 @@ export default function Search({ videos, video, onVideo, zones, searches, refres
   const mine = searches.filter((search) => search.video_id === video.id)
   const shapes = zones.filter((zone) => zone.camera === video.camera)
   const plays = usePlays(mine)
-  const found = mine.map((search) => ({ search, play: plays[search.word] }))
-  const things = found.filter((f) => f.play && !hidden.includes(f.search.word)).map((f) => ({ ...f.play, colour: COLOURS[f.search.id % COLOURS.length] }))
+  // by place in this video's list, so two things never share a colour until all are used
+  const found = mine.map((search, i) => ({ search, play: plays[search.word], colour: COLOURS[i % COLOURS.length] }))
+  const things = found.filter((f) => f.play && !hidden.includes(f.search.word)).map((f) => ({ ...f.play, colour: f.colour }))
   const heat = useMemo(() => (heatOn ? heatPicture(things) : null), [heatOn, plays, hidden, video.id])
 
   const look = (list) => action.run(async () => {
@@ -132,9 +132,10 @@ export default function Search({ videos, video, onVideo, zones, searches, refres
         <Error_>{action.error}</Error_>
         {found.length === 0 && <p className="hint">Nothing looked for in this video yet. Name a thing above and it is boxed on the video as it is found.</p>}
         <ul className="lanes">
-          {found.map(({ search, play }) => (
+          {found.map(({ search, play, colour }) => (
             <Lane
               key={search.id}
+              colour={colour}
               search={search}
               play={play}
               seconds={video.seconds}
@@ -149,7 +150,7 @@ export default function Search({ videos, video, onVideo, zones, searches, refres
         {found.length > 0 && shapes.length === 0 && <p className="hint">To count crossings or time spent somewhere, <a href="#zones">draw a zone on this camera</a>.</p>}
         <Summary key={video.id} videoId={video.id} />
       </section>
-      <Ask ask={ask} video={video} onOpen={open} />
+      <Ask ask={ask} video={video} zones={zones} monitors={monitors} searches={searches} onOpen={open} />
     </div>
   )
 }

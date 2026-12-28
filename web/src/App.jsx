@@ -81,7 +81,7 @@ export default function App() {
       </nav>
       <main>
         <Error_>{down}</Error_>
-        {tab === 'search' && needsVideo(video && <Search videos={videos} video={video} onVideo={pick} zones={zones} searches={searchData?.searches ?? []} refresh={refreshSearches} jump={jump} seek={seek} open={open} ask={ask} />)}
+        {tab === 'search' && needsVideo(video && <Search monitors={alerts?.monitors ?? []} videos={videos} video={video} onVideo={pick} zones={zones} searches={searchData?.searches ?? []} refresh={refreshSearches} jump={jump} seek={seek} open={open} ask={ask} />)}
         {tab === 'dashboard' && <Dashboard alerts={alerts} open={open} />}
         {tab === 'live' && <Live />}
         {tab === 'agents' && <Agents videos={videos} onOpen={open} />}
