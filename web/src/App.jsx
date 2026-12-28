@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Agents from './Agents.jsx'
 import Alerts from './Alerts.jsx'
 import Connect from './Connect.jsx'
+import Dashboard from './Dashboard.jsx'
 import { usePoll } from './api.js'
 import { useAsk } from './Ask.jsx'
 import { Empty, Error_ } from './bits.jsx'
@@ -9,8 +10,9 @@ import Search from './Search.jsx'
 import Videos from './Videos.jsx'
 import Zones from './Zones.jsx'
 
-const TABS = ['search', 'agents', 'alerts', 'zones', 'videos', 'connect']
+const TABS = ['dashboard', 'search', 'agents', 'alerts', 'zones', 'videos', 'connect']
 const ICONS = {
+  dashboard: 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',
   connect: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
   agents: 'M5 9h14v10H5zM12 9V5M12 5h.01M9 13h.01M15 13h.01M9 16h6',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.5 16.5L21 21',
@@ -23,7 +25,7 @@ const Icon = ({ name }) => (
     <path d={ICONS[name]} />
   </svg>
 )
-const tabNow = () => (TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'search')
+const tabNow = () => (TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard')
 
 export default function App() {
   const [tab, setTab] = useState(tabNow)
@@ -76,6 +78,7 @@ export default function App() {
       <main>
         <Error_>{down}</Error_>
         {tab === 'search' && needsVideo(video && <Search videos={videos} video={video} onVideo={pick} zones={zones} searches={searchData?.searches ?? []} refresh={refreshSearches} jump={jump} seek={seek} open={open} ask={ask} />)}
+        {tab === 'dashboard' && <Dashboard alerts={alerts} open={open} />}
         {tab === 'agents' && <Agents videos={videos} onOpen={open} />}
         {tab === 'alerts' && <Alerts zones={zones} alerts={alerts} refresh={refreshAlerts} open={open} preset={preset} />}
         {tab === 'zones' && needsVideo(video && <Zones videos={videos} video={video} onVideo={pick} zones={zones} refresh={async () => { await refreshZones(); refreshAlerts() }} onAlert={(id) => { setPreset(id); location.hash = 'alerts' }} />)}

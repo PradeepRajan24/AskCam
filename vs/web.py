@@ -15,6 +15,7 @@ from vs.agents import add_agent_routes
 from vs.answer import answer
 from vs.connect import add_connect_routes
 from vs.count import add_routes
+from vs.dashboard import add_dashboard_route
 from vs.form import NoModel, looks_like, read_question
 from vs.media import cut_clip
 from vs.query import Hit, _about_seats, ask, similar
@@ -81,6 +82,7 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
     look, watch, sift, screen = add_routes(app, store, finder, run, checker)
 
     add_video_routes(app, store, worker, watch, embed, run)
+    add_dashboard_route(app, store, screen)
     executor, scan_now, measure = app.state.agent_tools
     add_agent_routes(app, store, worker, executor, scan_now, measure, _hit)
 

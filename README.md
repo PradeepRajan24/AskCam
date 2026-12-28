@@ -48,3 +48,7 @@ The Agents tab takes any job in your own words. A model on the pod picks tools o
 ## Connect an AI tool (MCP)
 
 Create a key in the Connect tab and run the line it shows. The app serves MCP at `http://127.0.0.1:8080/mcp` to anyone on this Mac with a key: `videos`, `find`, `ask`, `look` and `alerts`, which only read and search. What they return, pictures included, goes to that AI tool's provider. The other pages have no login, so keep the app on this Mac.
+
+## Dashboard
+
+The first tab: counts, busiest hours, line crossings, time in areas and latest alerts, worked out from finished scans. Hours come from the recording start given when a video was added.

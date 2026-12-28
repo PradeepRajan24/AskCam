@@ -136,6 +136,24 @@ textarea { resize: vertical; font-size: 14px; color: var(--ink); }
 .snippet header { display: flex; justify-content: space-between; align-items: center; padding: .4rem .85rem; border-bottom: 1px solid var(--line); color: var(--soft); font-size: 13px; }
 .snippet pre { margin: 0; padding: .7rem .85rem; font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+.heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; margin-bottom: 1rem; }
+.heading h1, .heading h2 { margin: 0; }
+.heading label { display: flex; gap: .5rem; align-items: center; color: var(--soft); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); margin: 0 0 1.5rem; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--lift); }
+.tiles div { padding: .8rem 1rem; }
+.tiles div + div { border-left: 1px solid var(--line); }
+.tiles dt { color: var(--soft); font-size: 12px; }
+.tiles dd { margin: 0; font-size: 1.5rem; font-weight: 600; font-variant-numeric: proportional-nums; }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--lift); padding: 1rem 1.25rem .5rem; }
+.chart { position: relative; display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; height: 12rem; padding-top: 1.2rem; }
+.chart .top { position: absolute; top: 0; left: 0; color: var(--soft); font-size: 12px; }
+.column { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
+.column i { width: min(100%, 1.5rem); background: var(--act); border-radius: 4px 4px 0 0; }
+.column:hover { background: var(--canvas); }
+.column small { border-top: 1px solid var(--edge); width: 100%; text-align: center; height: 1.4rem; white-space: nowrap; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+@media (max-width: 1100px) { .two { grid-template-columns: minmax(0, 1fr); } }
+
 @media (prefers-reduced-motion: reduce) { button, .button { transition: none; } }
 
 @media (max-width: 1100px) {
