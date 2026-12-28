@@ -14,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from vs.find import pod_first
 from vs.agents import add_agent_routes
 from vs.answer import answer
+from vs.cameras import add_camera_routes
 from vs.connect import add_connect_routes
 from vs.count import add_routes
 from vs.dashboard import add_dashboard_route
@@ -64,8 +65,9 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
     async def lifespan(app):
         async def clock():
             while True:
-                await asyncio.sleep(30)
+                cameras.tick(datetime.now())
                 await app.state.tick(datetime.now())
+                await asyncio.sleep(30)
 
         async with serving:
             ticking = asyncio.create_task(clock())
@@ -73,6 +75,7 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
                 yield
             finally:
                 ticking.cancel()
+                cameras.stop_all()
 
     app = FastAPI(lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -94,6 +97,7 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
     look, watch, sift, screen = add_routes(app, store, finder, run, checker)
 
     add_video_routes(app, store, worker, watch, embed, run)
+    cameras = add_camera_routes(app, store, app.state.take_in, app.state.discard)
     add_dashboard_route(app, store, screen)
     executor, scan_now, measure = app.state.agent_tools
     launch = add_agent_routes(app, store, worker, executor, scan_now, measure, _hit)

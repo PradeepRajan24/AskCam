@@ -98,8 +98,7 @@ def add_video_routes(app: FastAPI, store: Store, worker: Worker, watch: Callable
         index(known(video_id).id)
         return {}
 
-    @app.delete("/videos/{video_id}")
-    async def remove(video_id: str):
+    def discard(video_id: str) -> None:
         video = known(video_id)
         if notes.get(video.id) == INDEXING:
             raise HTTPException(409, "This video is being indexed. Remove it when that has finished.")
@@ -111,4 +110,10 @@ def add_video_routes(app: FastAPI, store: Store, worker: Worker, watch: Callable
         shutil.rmtree(store.data_dir / "crops" / video.id, ignore_errors=True)
         if video.path.parent == uploads:  # only copies made here; a file added by path is the user's own
             video.path.unlink(missing_ok=True)
+
+    @app.delete("/videos/{video_id}")
+    async def remove(video_id: str):
+        discard(video_id)
         return {}
+
+    app.state.take_in, app.state.discard = added, discard

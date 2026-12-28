@@ -162,6 +162,13 @@ textarea { resize: vertical; font-size: 14px; color: var(--ink); }
 .channel summary .state { margin-left: .6rem; }
 .channel form.add { border: 0; box-shadow: none; padding: 0; margin: 0; }
 
+.cameras { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: 1rem; }
+.camera { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--lift); padding: .75rem; display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
+.camera img, .camera .blank { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: var(--rail); border-radius: 6px; }
+.camera .blank { display: grid; place-items: center; text-align: center; padding: 1rem; color: #c9ced9; overflow-wrap: anywhere; }
+.camera header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.camera small { color: var(--soft); overflow-wrap: anywhere; }
+
 @media (prefers-reduced-motion: reduce) { button, .button { transition: none; } }
 
 @media (max-width: 1100px) {

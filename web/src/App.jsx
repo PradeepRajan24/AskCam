@@ -3,6 +3,7 @@ import Agents from './Agents.jsx'
 import Alerts from './Alerts.jsx'
 import Connect from './Connect.jsx'
 import Dashboard from './Dashboard.jsx'
+import Live from './Live.jsx'
 import { usePoll } from './api.js'
 import { useAsk } from './Ask.jsx'
 import { Empty, Error_ } from './bits.jsx'
@@ -10,8 +11,9 @@ import Search from './Search.jsx'
 import Videos from './Videos.jsx'
 import Zones from './Zones.jsx'
 
-const TABS = ['dashboard', 'search', 'agents', 'alerts', 'zones', 'videos', 'connect']
+const TABS = ['dashboard', 'live', 'search', 'agents', 'alerts', 'zones', 'videos', 'connect']
 const ICONS = {
+  live: 'M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4',
   dashboard: 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',
   connect: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
   agents: 'M5 9h14v10H5zM12 9V5M12 5h.01M9 13h.01M15 13h.01M9 16h6',
@@ -79,6 +81,7 @@ export default function App() {
         <Error_>{down}</Error_>
         {tab === 'search' && needsVideo(video && <Search videos={videos} video={video} onVideo={pick} zones={zones} searches={searchData?.searches ?? []} refresh={refreshSearches} jump={jump} seek={seek} open={open} ask={ask} />)}
         {tab === 'dashboard' && <Dashboard alerts={alerts} open={open} />}
+        {tab === 'live' && <Live />}
         {tab === 'agents' && <Agents videos={videos} onOpen={open} />}
         {tab === 'alerts' && <Alerts zones={zones} alerts={alerts} refresh={refreshAlerts} open={open} preset={preset} />}
         {tab === 'zones' && needsVideo(video && <Zones videos={videos} video={video} onVideo={pick} zones={zones} refresh={async () => { await refreshZones(); refreshAlerts() }} onAlert={(id) => { setPreset(id); location.hash = 'alerts' }} />)}

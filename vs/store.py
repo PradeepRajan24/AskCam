@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS api_keys(
   made TEXT NOT NULL, used TEXT);
 CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sent(mark TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS cameras(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, url TEXT NOT NULL,
+  minutes INTEGER NOT NULL, keep_hours INTEGER NOT NULL, is_on INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, question TEXT NOT NULL, plan TEXT NOT NULL);
 -- ponytail: the table is named for the checking model; rename it when the model changes
 CREATE TABLE IF NOT EXISTS checks_qwen38(
@@ -347,3 +350,20 @@ class Store:
     def mark_sent(self, marks: list[str]) -> None:
         with self.db:
             self.db.executemany("INSERT OR IGNORE INTO sent VALUES(?)", [(m,) for m in marks])
+
+    def add_camera(self, name: str, url: str, minutes: int, keep_hours: int) -> int:
+        with self.db:
+            return self.db.execute("INSERT INTO cameras(name, url, minutes, keep_hours) VALUES(?,?,?,?)",
+                                   (name, url, minutes, keep_hours)).lastrowid
+
+    def cameras(self) -> list[dict]:
+        rows = self.db.execute("SELECT id, name, url, minutes, keep_hours, is_on FROM cameras ORDER BY id")
+        return [{"id": i, "name": n, "url": u, "minutes": m, "keep_hours": k, "on": bool(o)} for i, n, u, m, k, o in rows]
+
+    def switch_camera(self, camera_id: int, on: bool) -> None:
+        with self.db:
+            self.db.execute("UPDATE cameras SET is_on = ? WHERE id = ?", (on, camera_id))
+
+    def remove_camera(self, camera_id: int) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM cameras WHERE id = ?", (camera_id,))

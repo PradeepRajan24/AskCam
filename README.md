@@ -56,3 +56,7 @@ The first tab: counts, busiest hours, line crossings, time in areas and latest a
 ## Schedules, notifications and alert hours
 
 An agent can run every day at a set time (this Mac's clock) or on each new video. This happens only while the app is open, and needs the pod up then; otherwise the run is recorded as not having happened. New alerts and agent reports can go to Slack, email or WhatsApp (through Twilio), set up at the bottom of the Alerts tab. Those settings are stored unencrypted in `data/index.db`, and what is sent leaves this Mac. An alert rule can be limited to hours and days, by the recording's own time.
+
+## Live cameras
+
+Add a camera's RTSP or HTTP address in the Live tab. ffmpeg saves the feed in pieces (5 minutes unless changed) and each piece is treated as an uploaded video, so results arrive a piece behind, and an alert needing longer than a piece never fires. Recordings older than the kept hours are deleted, and recording pauses under 5 GB free. It records only while the app is open. The address, password included, is stored unencrypted in `data/index.db`. Without the pod, checking a minute of video can take longer than a minute, so a busy feed falls behind.
