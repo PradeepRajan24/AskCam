@@ -14,7 +14,7 @@ function boxAt(track, n) {
   return a.slice(1).map((v, i) => v + (b[i + 1] - v) * share)
 }
 
-function paint(video, canvas, things, shapes) {
+function paint(video, canvas, things, shapes, heat, boxes) {
   const pen = canvas.getContext('2d')
   const w = (canvas.width = video.videoWidth || 640), h = (canvas.height = video.videoHeight || 360)
   const size = Math.max(Math.round(w / 48), 11)
@@ -26,7 +26,8 @@ function paint(video, canvas, things, shapes) {
     pen.fillStyle = '#111'
     pen.fillText(text, x + 4, y - 4)
   }
-  for (const thing of things) {
+  if (heat) pen.drawImage(heat, 0, 0, w, h)
+  for (const thing of boxes ? things : []) {
     for (const track of thing.tracks) {
       const box = boxAt(track, video.currentTime * thing.fps)
       if (!box) continue
@@ -48,16 +49,16 @@ function paint(video, canvas, things, shapes) {
 }
 
 /** The video with boxes and zones drawn over it. drawing is "area", "line" or null. */
-export default function Player({ videoId, things = [], shapes = [], drawing = null, onDrawn, jump, onKeep }) {
+export default function Player({ videoId, things = [], shapes = [], drawing = null, onDrawn, jump, onKeep, heat = null, boxes = true }) {
   const video = useRef(), canvas = useRef(), start = useRef(null), live = useRef({})
   const [broken, setBroken] = useState(false)
   const [draft, setDraft] = useState([])
-  live.current = { things, shapes: draft.length ? [...shapes, { name: '', points: draft }] : shapes }
+  live.current = { things, heat, boxes, shapes: draft.length ? [...shapes, { name: '', points: draft }] : shapes }
 
   useEffect(() => {
     let id
     const frame = () => {
-      if (video.current && canvas.current) paint(video.current, canvas.current, live.current.things, live.current.shapes)
+      if (video.current && canvas.current) paint(video.current, canvas.current, live.current.things, live.current.shapes, live.current.heat, live.current.boxes)
       id = requestAnimationFrame(frame)
     }
     frame()

@@ -64,3 +64,7 @@ Add a camera's RTSP or HTTP address in the Live tab. ffmpeg saves the feed in pi
 ## Incident report and video summary
 
 "Add to report" on any find or alert, or "Add this moment" while watching, collects items in the Report tab (kept in this browser). The download is one HTML file with the clips inside, so whoever gets it sees the footage. In Search, "Summarise this video" writes a few paragraphs from eight pictures of the video and the counts from your searches, using the pod's model if it is up and the small local one if not.
+
+## Heatmap
+
+In Search, tick Heatmap to colour where the things you looked for spent their time over the whole video (the bottom of each box). Boxes has its own switch. Untick a thing in the list to leave it out of both.

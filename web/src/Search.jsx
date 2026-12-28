@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api, useAction } from './api.js'
 import Ask from './Ask.jsx'
 import { addItem, fromMoment } from './basket.js'
 import { clock, Error_, VideoPicker } from './bits.jsx'
+import { heatPicture } from './heat.js'
 import Player, { COLOURS } from './Player.jsx'
 import Summary from './Summary.jsx'
 
@@ -74,11 +75,15 @@ function usePlays(searches) {
 export default function Search({ videos, video, onVideo, zones, searches, refresh, jump, seek, open, ask }) {
   const [words, setWords] = useState('')
   const [hidden, setHidden] = useState([])
+  const [boxes, setBoxes] = useState(true)
+  const [heatOn, setHeatOn] = useState(false)
   const action = useAction()
   const mine = searches.filter((search) => search.video_id === video.id)
   const shapes = zones.filter((zone) => zone.camera === video.camera)
   const plays = usePlays(mine)
   const found = mine.map((search) => ({ search, play: plays[search.word] }))
+  const things = found.filter((f) => f.play && !hidden.includes(f.search.word)).map((f) => ({ ...f.play, colour: COLOURS[f.search.id % COLOURS.length] }))
+  const heat = useMemo(() => (heatOn ? heatPicture(things) : null), [heatOn, plays, hidden, video.id])
 
   const look = (list) => action.run(async () => {
     const bad = list.find((word) => !WORD.test(word))
@@ -97,8 +102,17 @@ export default function Search({ videos, video, onVideo, zones, searches, refres
           jump={jump}
           onKeep={(seconds) => addItem(fromMoment(video, seconds))}
           shapes={shapes}
-          things={found.filter((f) => f.play && !hidden.includes(f.search.word)).map((f) => ({ ...f.play, colour: COLOURS[f.search.id % COLOURS.length] }))}
+          things={things}
+          boxes={boxes}
+          heat={heat}
         />
+        <div className="layers" role="group" aria-label="What to draw on the video">
+          <label><input type="checkbox" checked={boxes} onChange={(e) => setBoxes(e.target.checked)} /> Boxes</label>
+          <label><input type="checkbox" checked={heatOn} onChange={(e) => setHeatOn(e.target.checked)} /> Heatmap</label>
+          {heatOn && (things.some((thing) => thing.tracks.length)
+            ? <span className="scale">less <i /> more time spent, for the things ticked below</span>
+            : <span className="scale">Nothing to show yet: look for something first.</span>)}
+        </div>
         <form
           className="bar"
           onSubmit={async (event) => {

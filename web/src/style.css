@@ -179,6 +179,12 @@ textarea { resize: vertical; font-size: 14px; color: var(--ink); }
 .picked li > div { flex: 1; min-width: 12rem; display: flex; flex-direction: column; gap: .3rem; }
 .picked small { color: var(--soft); }
 
+.layers { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; align-items: center; margin: .5rem 0; }
+.layers label { display: flex; flex-direction: row; align-items: center; gap: .4rem; margin: 0; }
+.layers input { width: auto; }
+.scale { color: var(--soft); font-size: 13px; display: inline-flex; align-items: center; gap: .4rem; }
+.scale i { width: 5rem; height: .6rem; border-radius: 3px; background: linear-gradient(90deg, rgb(255 0 0 / .45), rgb(255 150 0), rgb(255 255 0)); }
+
 @media (prefers-reduced-motion: reduce) { button, .button { transition: none; } }
 
 @media (max-width: 1100px) {
