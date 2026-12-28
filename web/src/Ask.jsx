@@ -24,6 +24,8 @@ export function useAsk() {
   return { question, setQuestion, here, setHere, answer, setAnswer, action, send }
 }
 
+const EXAMPLES = ['How many boxes are there?', 'Can you find any forklifts?', 'Are there any bags?']
+
 export default function Ask({ ask, video, onOpen }) {
   const { question, setQuestion, here, setHere, answer, setAnswer, action, send } = ask
   const similar = (hit) => action.run(async () => {
@@ -50,6 +52,12 @@ export default function Ask({ ask, video, onOpen }) {
         </fieldset>
       </form>
       <Error_>{action.error}</Error_>
+      {!answer && !action.busy && (
+        <div className="try">
+          <p>Try asking</p>
+          {EXAMPLES.map((example) => <button key={example} type="button" onClick={() => setQuestion(example)}>{example}</button>)}
+        </div>
+      )}
       {action.busy && !answer && <p role="status" className="hint">Reading the question and checking the finds. This can take a minute.</p>}
       {answer && (
         <div aria-live="polite">

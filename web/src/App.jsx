@@ -60,7 +60,7 @@ export default function App() {
   return (
     <>
       <nav>
-        <span className="brand">Video search</span>
+        <span className="brand"><i aria-hidden="true" />Video search</span>
         {TABS.map((name) => (
           <a key={name} href={`#${name}`} aria-current={tab === name ? 'page' : undefined}>
             <Icon name={name} />
