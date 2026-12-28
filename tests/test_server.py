@@ -225,3 +225,12 @@ def test_a_pod_without_the_checking_model_says_it_cannot_run_agents():
     client = TestClient(create_app(object()))
     assert client.get("/health").json() == {"agent": False}
     assert client.post("/agent", json={"prompt": "go"}).status_code == 503
+
+
+def test_a_pod_started_for_agents_says_it_cannot_index():
+    class Thinker:
+        can_index = False
+
+    client = TestClient(create_app(Thinker()))
+    response = client.post("/index", files={"video": ("a.mp4", b"x")}, data={"duration_s": 1})
+    assert response.status_code == 503 and "indexing" in response.json()["detail"]

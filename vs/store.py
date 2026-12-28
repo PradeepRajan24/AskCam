@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS seen_checks(
 CREATE TABLE IF NOT EXISTS agents(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, job TEXT NOT NULL, video_ids TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_runs(
-  id INTEGER PRIMARY KEY, agent_id INTEGER NOT NULL, name TEXT NOT NULL, job TEXT NOT NULL, video_ids TEXT NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER NOT NULL, name TEXT NOT NULL, job TEXT NOT NULL, video_ids TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued', steps TEXT NOT NULL DEFAULT '[]', report TEXT NOT NULL DEFAULT '',
   proof TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, question TEXT NOT NULL, plan TEXT NOT NULL);
@@ -275,14 +275,15 @@ class Store:
     def run(self, run_id: int) -> dict | None:
         return next(iter(self.runs(run_id)), None)
 
-    def save_run(self, run_id: int, **values) -> None:
-        """Change status, steps, report or proof."""
+    def save_run(self, run_id: int, only_if: str | None = None, **values) -> None:
+        """Change status, steps, report or proof; only_if keeps a run that was stopped meanwhile as it is."""
         if unknown := values.keys() - {"status", "steps", "report", "proof"}:
             raise ValueError(f"not a run field: {unknown}")
         sets = ", ".join(f"{key} = ?" for key in values)
         with self.db:
-            self.db.execute(f"UPDATE agent_runs SET {sets} WHERE id = ?",
-                            (*(json.dumps(v) if k in ("steps", "proof") else v for k, v in values.items()), run_id))
+            self.db.execute(f"UPDATE agent_runs SET {sets} WHERE id = ?{' AND status = ?' if only_if else ''}",
+                            (*(json.dumps(v) if k in ("steps", "proof") else v for k, v in values.items()), run_id,
+                             *([only_if] if only_if else [])))
 
     def remove_run(self, run_id: int) -> None:
         with self.db:

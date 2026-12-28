@@ -1,5 +1,6 @@
 """Scan routes and zone answers for the web app."""
 import logging
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -97,7 +98,7 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
     run = run or ThreadPoolExecutor(max_workers=1).submit
     busy, failed = set(), {}  # double-checks queued, and when one last could not run
 
-    def job(search_id: int, video, word: str):
+    def job(search_id: int, video, word: str, stopped=lambda: False):
         writer = Store(store.data_dir)  # its own connection: this runs beside the web requests
         def wanted():
             now = writer.search(search_id)  # ids are reused, so the word and video must still match
@@ -105,6 +106,9 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
 
         def progress(frames, total):
             if not wanted():
+                raise Cancelled
+            if stopped():
+                writer.finish_search(search_id, "failed")  # shows as stopped, and Retry carries on
                 raise Cancelled
             writer.save_search(search_id, "running", total, frames)
 
@@ -135,12 +139,12 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
             queue(search["id"], video, word)
         return search["id"]
 
-    def scan_now(video, word: str, db: Store) -> dict:
+    def scan_now(video, word: str, db: Store, stopped=lambda: False) -> dict:
         """Scan on the caller's thread, which is already the one that does scans."""
         search = db.add_search(video.id, word)
         if search["status"] != "done":
             db.finish_search(search["id"], "running")
-            job(search["id"], video, word)
+            job(search["id"], video, word, stopped)
         return db.search(search["id"])
 
     def watch(camera: str) -> None:
@@ -327,13 +331,15 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
         """What a scan found, over the whole picture or against one zone."""
         frames = db.search_frames(search_id)
         tracks = follow(frames)
-        doubtful, warning = [], ""
+        doubtful, warning, most = [], "", {}
 
         if zone is None:
             seen = [n for n, t in enumerate(tracks) if len(t) >= 4]
             cards = [_thing(video, search_id, tracks[n], word) for n in seen]
             kept, warning = sift(video, word, cards, db=db)
             hits, doubtful = _apart(cards, kept)
+            at_once = Counter(number for n, ok in zip(seen, kept) if ok for number, _ in tracks[n])
+            most = {"most": max(at_once.values(), default=0)}
             text = f"About {len(hits)} separate {word} sightings. One thing lost and found again counts twice."
         else:
             drawn = next((z for z in db.zones() if z["id"] == zone and z["camera"] == video.camera), None)
@@ -361,7 +367,7 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
                     hits.insert(0, _hit(video, f"empty for {_length((longest[1] - longest[0]) / FPS)}", *longest))
         if doubtful:
             text += f" {len(doubtful)} more looked like something else and are listed apart."
-        return {"text": f"{text} {warning}".strip(), "hits": hits[:SHOW], "doubtful": doubtful[:SHOW]}
+        return {"text": f"{text} {warning}".strip(), "hits": hits[:SHOW], "doubtful": doubtful[:SHOW]} | (most or {})
 
     @app.get("/searches/{search_id}")
     async def result(search_id: int, zone: int | None = None):

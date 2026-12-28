@@ -107,6 +107,7 @@ class Models:
 
     def __init__(self):
         self.detector_by_name = None
+        self.can_index = not (os.environ.get("FIND_ONLY") or os.environ.get("AGENT_ONLY"))
         if os.environ.get("FIND_ONLY"):  # finding named things needs one small model and any card
             self.detector_by_name = load_detector()  # now, so that two first requests cannot both load it
             return
@@ -226,6 +227,8 @@ def create_app(models) -> FastAPI:
             back = Area.validate_json(zoom)
         except ValidationError as error:
             raise HTTPException(422, "The back area must be four fractions: left, top, right, bottom") from error
+        if not getattr(models, "can_index", True):
+            raise HTTPException(503, "This pod was started without indexing; start it without AGENT_ONLY or FIND_ONLY")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / f"upload{Path(video.filename or '').suffix}"
             with path.open("wb") as handle:

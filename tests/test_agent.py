@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from tests.conftest import FakeWorker, make_video
 from tests.test_count import moving_sack
 from vs.agent import run_agent
+from vs.agents import Scoped
 from vs.web import create_app
 
 LINE = [[0.5, 0], [0.5, 1]]
@@ -91,8 +92,14 @@ def make(store, tmp_path):
     def build(*replies, ready=True, run=lambda job: job()):
         worker = AgentWorker(Brain(*replies), ready)
         app = create_app(store, worker, finder=moving_sack, run=run)
-        return TestClient(app, base_url="http://127.0.0.1"), worker.brain
+        client = TestClient(app, base_url="http://127.0.0.1")
+        client.worker = worker
+        return client, worker.brain
     return build
+
+
+def app_worker_replies(app, brain):
+    app.worker.brain = brain
 
 
 def start(app, videos=()):
@@ -162,3 +169,59 @@ def test_deleting_an_agent_removes_its_runs(make):
     app.delete(f"/agents/{agent}")
     data = app.get("/agents").json()
     assert data["agents"] == [] and data["runs"] == []
+
+
+def test_a_new_run_never_takes_a_deleted_runs_number(store):
+    agent = {"id": 1, "name": "a", "job": "j", "video_ids": []}
+    first = store.add_run(agent)
+    store.remove_run(first)
+    assert store.add_run(agent) > first
+
+
+@pytest.mark.parametrize("late_reply", [
+    call("report", text="Too late.", proof=[]), call("find", video="v1", thing="sack"),
+], ids=["a_report", "another_tool"])
+def test_stopping_during_a_model_call_keeps_the_run_stopped(make, store, late_reply):
+    def stop_then_reply(prompt, pictures):
+        store.save_run(store.runs()[0]["id"], status="stopped", report="Stopped.")
+        return late_reply
+
+    app, _ = make()
+    app_worker_replies(app, stop_then_reply)
+    start(app)
+    [run] = app.get("/agents").json()["runs"]
+    assert (run["status"], run["report"], run["steps"]) == ("stopped", "Stopped.", [])
+
+
+def test_people_questions_stay_inside_the_agents_videos(store, tmp_path, make):
+    other = store.add_video(make_video(tmp_path / "other.mp4", seconds=3), "vault cam", datetime(2026, 12, 24, 9))
+    mine = next(v for v in store.videos() if v.id != other.id)
+    assert [v.camera for v in Scoped(store.data_dir, {mine.id}).videos()] == ["belt cam"]
+
+
+def test_a_finds_proof_picture_does_not_depend_on_the_scan_being_kept(make):
+    app, _ = make(call("find", video="v1", thing="sack"), call("report", text="Seen.", proof=[1]))
+    start(app)
+    [card] = app.get("/agents").json()["runs"][0]["proof"]
+    assert card["poster"].startswith("/frame/") and app.get(card["poster"]).status_code == 200
+
+
+def test_the_most_seen_at_once_leaves_out_what_the_second_look_rejected(store, tmp_path, make):
+    worker = AgentWorker(Brain(call("find", video="v1", thing="sack"), call("report", text="None.", proof=[])))
+    app = TestClient(create_app(store, worker, finder=moving_sack, run=lambda job: job(), checker=lambda picture, word: False),
+                     base_url="http://127.0.0.1")
+    start(app)
+    result = app.get("/agents").json()["runs"][0]["steps"][0]["result"]
+    assert "About 0" in result and "At most 0 seen at one moment" in result
+
+
+def test_a_scan_stops_when_its_agent_is_stopped(make, store):
+    def stop_while_scanning(path, word):
+        store.save_run(store.runs()[0]["id"], status="stopped", report="Stopped.")
+        return moving_sack(path, word)
+
+    worker = AgentWorker(Brain(call("find", video="v1", thing="sack")))
+    app = TestClient(create_app(store, worker, finder=stop_while_scanning, run=lambda job: job()), base_url="http://127.0.0.1")
+    start(app)
+    assert store.searches()[0]["status"] == "failed"
+    assert app.get("/agents").json()["runs"][0]["status"] == "stopped"

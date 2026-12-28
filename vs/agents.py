@@ -1,8 +1,10 @@
 """Saved agents and their runs: the routes, and the tools an agent may use. Tools only read and search."""
 import logging
 from datetime import date
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from vs.agent import run_agent
@@ -20,6 +22,25 @@ class AgentIn(BaseModel):
     video_ids: list[str] = []  # none means every video
 
 
+class Scoped(Store):
+    """A store that only knows the videos an agent may use, so a question cannot reach the others."""
+
+    def __init__(self, data_dir: Path, allowed: set[str]):
+        super().__init__(data_dir)
+        self.allowed = allowed
+
+    def videos(self, *args, **kwargs):
+        return [v for v in super().videos(*args, **kwargs) if v.id in self.allowed]
+
+
+def _lasting(card: dict) -> dict:
+    """A proof card whose picture survives the scan it came from: scan numbers are used again."""
+    if not card.get("poster", "").startswith("/seen/"):
+        return card
+    number = int(card["poster"].split("?")[0].rsplit("/", 1)[1])
+    return card | {"poster": f"/frame/{card['video_id']}?at={number / FPS}"}
+
+
 def _catalog(store: Store, videos: dict) -> str:
     zones = store.zones()
     lines = []
@@ -32,7 +53,7 @@ def _catalog(store: Store, videos: dict) -> str:
     return "\n".join(lines) or "no videos"
 
 
-def _tools(db: Store, videos: dict, worker, scan_now, measure, card_of) -> dict:
+def _tools(db: Store, videos: dict, worker, scan_now, measure, card_of, stopped) -> dict:
     def chosen(args: dict):
         if args.get("video") not in videos:
             raise ValueError(f"no video called {args.get('video')}")
@@ -47,15 +68,14 @@ def _tools(db: Store, videos: dict, worker, scan_now, measure, card_of) -> dict:
                          if z["camera"] == video.camera and z["name"].lower() == str(args["zone"]).lower()), None)
             if zone is None:
                 raise ValueError(f"{video.camera} has no zone called {args['zone']}")
-        search = scan_now(video, word, db)
+        search = scan_now(video, word, db, stopped)
         if search["status"] != "done":
             raise ValueError("the scan did not finish")
         found = measure(video, search["id"], word, zone, db)
         text = found["text"]
         if zone is None:
-            most = max((len(boxes) for boxes in db.search_frames(search["id"])), default=0)
-            text += f" At most {most} seen at one moment."
-        return text, found["hits"][:CARDS], []
+            text += f" At most {found['most']} seen at one moment."
+        return text, [_lasting(card) for card in found["hits"][:CARDS]], []
 
     def look(args: dict):
         video = chosen(args)
@@ -67,7 +87,8 @@ def _tools(db: Store, videos: dict, worker, scan_now, measure, card_of) -> dict:
         return f"The picture of {video.camera} at {at} seconds is attached.", [card], [path.read_bytes()]
 
     def people(args: dict):
-        found = ask(db, worker, str(args.get("question", "")), date.today())
+        scoped = Scoped(db.data_dir, {video.id for video in videos.values()})
+        found = ask(scoped, worker, str(args.get("question", "")), date.today())
         return found.text, [card_of(hit) for hit in found.hits[:CARDS]], []
 
     return {"find": find, "look": look, "people": people}
@@ -83,7 +104,7 @@ def add_agent_routes(app: FastAPI, store: Store, worker, run, scan_now, measure,
         record = db.run(run_id)
         if not record or record["status"] != "queued":
             return
-        db.save_run(run_id, status="running")
+        db.save_run(run_id, only_if="queued", status="running")
         steps = []
 
         def on_step(step: dict) -> None:
@@ -98,19 +119,20 @@ def add_agent_routes(app: FastAPI, store: Store, worker, run, scan_now, measure,
             wanted = record["video_ids"]
             chosen = [v for v in db.videos() if not wanted or v.id in wanted]
             videos = {f"v{n}": v for n, v in enumerate(chosen, 1)}
-            report = run_agent(record["job"], _catalog(db, videos), _tools(db, videos, worker, scan_now, measure, card_of),
+            report = run_agent(record["job"], _catalog(db, videos), _tools(db, videos, worker, scan_now, measure, card_of, stopped),
                                worker.agent, on_step, stopped)
             if report:
-                db.save_run(run_id, status="done", report=report["text"], proof=report["proof"])
+                db.save_run(run_id, only_if="running", status="done", report=report["text"], proof=report["proof"])
             elif not stopped():
-                db.save_run(run_id, status="failed", report="It ran out of steps before it could report.")
+                db.save_run(run_id, only_if="running", status="failed", report="It ran out of steps before it could report.")
         except Exception as error:
             logging.exception("Agent run %s failed", run_id)
-            db.save_run(run_id, status="failed", report=str(error) or type(error).__name__)
+            db.save_run(run_id, only_if="running", status="failed", report=str(error) or type(error).__name__)
 
     @app.get("/agents")
     async def agents():
-        return {"ready": worker.ready(), "agents": store.agents(), "runs": store.runs()[:20]}
+        # off the event loop: a hanging pod must not freeze the other pages
+        return {"ready": await run_in_threadpool(worker.ready), "agents": store.agents(), "runs": store.runs()[:20]}
 
     @app.post("/agents")
     async def add(body: AgentIn):
@@ -126,7 +148,7 @@ def add_agent_routes(app: FastAPI, store: Store, worker, run, scan_now, measure,
         agent = next((a for a in store.agents() if a["id"] == agent_id), None)
         if not agent:
             raise HTTPException(404, "Agent not found")
-        if not worker.ready():
+        if not await run_in_threadpool(worker.ready):
             raise HTTPException(409, "Agents need the GPU pod. Start the pod and tunnel, then run it.")
         run_id = store.add_run(agent)
         run(lambda: job(run_id))  # shares the scan queue, so an agent and a scan never run at once

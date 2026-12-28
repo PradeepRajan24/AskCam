@@ -49,6 +49,8 @@ def run_agent(job: str, catalog: str, tools: dict, brain, on_step, stopped=lambd
             return None
         last = "This is your last step: report now." if number == limit else "Your next reply:"
         reply = brain(PROMPT.format(catalog=catalog, job=job, done="\n".join(done) or "nothing yet", last=last), pictures)
+        if stopped():
+            return None
         pictures, call = [], "unreadable reply"
         try:
             tool, args = _reply(reply)
