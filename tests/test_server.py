@@ -195,3 +195,13 @@ def test_the_pod_finds_a_named_thing_in_several_pictures_at_once(tmp_path):
     picture = io.BytesIO()
     Image.new("RGB", (8, 8)).save(picture, format="JPEG")
     assert worker(models).find([picture.getvalue()] * 2, "box") == [[[0.1, 0.2, 0.3, 0.4, 0.9]]] * 2
+
+
+def test_a_find_only_pod_loads_the_detector_before_the_first_request(monkeypatch):
+    loaded = []
+    monkeypatch.setenv("FIND_ONLY", "1")
+    monkeypatch.setattr("pod.server.load_detector", lambda: loaded.append(1) or (lambda images, word: [[]] * len(images)))
+    models = Models()
+    assert loaded == [1]
+    models.find([1, 2], "box")
+    assert loaded == [1]

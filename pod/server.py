@@ -8,6 +8,7 @@ import shutil
 import tempfile
 from datetime import date, datetime, time
 from pathlib import Path
+from threading import Lock
 from typing import Literal
 
 import numpy as np
@@ -98,8 +99,9 @@ class CheckIn(BaseModel):
 
 class Models:
     def __init__(self):
-        self.detector_by_name = None
+        self.detector_by_name, self.one_at_a_time = None, Lock()  # two batches at once run a 24 GB card out
         if os.environ.get("FIND_ONLY"):  # finding named things needs one small model and any card
+            self.detector_by_name = load_detector()  # now, so that two first requests cannot both load it
             return
         import torch
         from rfdetr import RFDETRLarge
@@ -119,8 +121,9 @@ class Models:
         self.vlm_processor.tokenizer.padding_side = "left"  # so every reply in a batch starts at the same place
 
     def find(self, images, word: str) -> list:
-        self.detector_by_name = self.detector_by_name or load_detector()
-        return self.detector_by_name(images, word)
+        with self.one_at_a_time:
+            self.detector_by_name = self.detector_by_name or load_detector()
+            return self.detector_by_name(images, word)
 
     def frames(self, path: Path):
         import cv2
