@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS agent_runs(
   id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER NOT NULL, name TEXT NOT NULL, job TEXT NOT NULL, video_ids TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued', steps TEXT NOT NULL DEFAULT '[]', report TEXT NOT NULL DEFAULT '',
   proof TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE IF NOT EXISTS api_keys(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, starts TEXT NOT NULL,
+  made TEXT NOT NULL, used TEXT);
 CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, question TEXT NOT NULL, plan TEXT NOT NULL);
 -- ponytail: the table is named for the checking model; rename it when the model changes
 CREATE TABLE IF NOT EXISTS checks_qwen38(
@@ -288,3 +291,22 @@ class Store:
     def remove_run(self, run_id: int) -> None:
         with self.db:
             self.db.execute("DELETE FROM agent_runs WHERE id = ?", (run_id,))
+
+    def add_key(self, name: str, digest: str, starts: str, now: datetime) -> int:
+        with self.db:
+            return self.db.execute("INSERT INTO api_keys(name, hash, starts, made) VALUES(?,?,?,?)",
+                                   (name, digest, starts, now.isoformat(timespec="seconds"))).lastrowid
+
+    def keys(self) -> list[dict]:
+        rows = self.db.execute("SELECT id, name, starts, made, used FROM api_keys ORDER BY id")
+        return [dict(zip(("id", "name", "starts", "made", "used"), row)) for row in rows]
+
+    def use_key(self, digest: str, now: datetime) -> bool:
+        """Is this a live key? If so, note that it was used."""
+        with self.db:
+            return self.db.execute("UPDATE api_keys SET used = ? WHERE hash = ?",
+                                   (now.isoformat(timespec="seconds"), digest)).rowcount == 1
+
+    def remove_key(self, key_id: int) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM api_keys WHERE id = ?", (key_id,))

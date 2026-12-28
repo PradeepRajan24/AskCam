@@ -1,9 +1,11 @@
+import contextlib
 import logging
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+import httpx
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -11,6 +13,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from vs.find import pod_first
 from vs.agents import add_agent_routes
 from vs.answer import answer
+from vs.connect import add_connect_routes
 from vs.count import add_routes
 from vs.form import NoModel, looks_like, read_question
 from vs.media import cut_clip
@@ -50,8 +53,15 @@ def _hit(hit: Hit) -> dict:
     }
 
 
-def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, reader=None, checker=None) -> FastAPI:
-    app = FastAPI()
+def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, reader=None, checker=None,
+               own: httpx.Client | None = None) -> FastAPI:
+    """own is how the MCP tools reach this app."""
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        async with serving:
+            yield
+
+    app = FastAPI(lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     @app.exception_handler(WorkerUnavailable)
@@ -81,6 +91,8 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
         return HTMLResponse(built.read_text() if built.exists() else "Build the page first: cd web && npm install && npm run build")
 
     app.mount("/assets", StaticFiles(directory=SITE / "assets", check_dir=False), name="assets")
+
+    serving = add_connect_routes(app, store, own or httpx.Client(base_url="http://127.0.0.1:8080", timeout=60))
 
     @app.post("/ask")
     async def question(body: QuestionIn):

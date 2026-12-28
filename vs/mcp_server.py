@@ -1,4 +1,4 @@
-"""An MCP server so that an AI tool on this Mac can ask the running app about its videos. It only reads and searches."""
+"""The tools an AI tool gets over MCP. They ask the app about its videos and only read and search."""
 import re
 import time
 
@@ -24,7 +24,7 @@ def build(app: httpx.Client, wait: float = 45) -> MCPServer:
         try:
             response = app.request(method, path, **kwargs)
         except httpx.TransportError as error:
-            raise ToolError(f"The video search app is not running: start it with `uv run python -m vs.web`. ({error})") from error
+            raise ToolError(f"The video search app is not running or not answering. ({error})") from error
         if response.is_error:
             try:
                 detail = str(response.json()["detail"])
@@ -112,11 +112,3 @@ def build(app: httpx.Client, wait: float = 45) -> MCPServer:
         return f"Rules:\n{rules}\nRaised:\n{cards(data['hits']) or 'nothing'}"
 
     return server
-
-
-def main() -> None:
-    build(httpx.Client(base_url=APP, timeout=60)).run("stdio")
-
-
-if __name__ == "__main__":
-    main()

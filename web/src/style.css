@@ -132,6 +132,10 @@ textarea { resize: vertical; font-size: 14px; color: var(--ink); }
 .run code { font: 500 13px 'IBM Plex Sans', sans-serif; }
 .run ol small { white-space: pre-wrap; }
 
+.snippet { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; margin-bottom: .75rem; max-width: 60rem; }
+.snippet header { display: flex; justify-content: space-between; align-items: center; padding: .4rem .85rem; border-bottom: 1px solid var(--line); color: var(--soft); font-size: 13px; }
+.snippet pre { margin: 0; padding: .7rem .85rem; font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 @media (prefers-reduced-motion: reduce) { button, .button { transition: none; } }
 
 @media (max-width: 1100px) {

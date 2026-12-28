@@ -47,8 +47,4 @@ The Agents tab takes any job in your own words. A model on the pod picks tools o
 
 ## Connect an AI tool (MCP)
 
-With the app running, add it to Claude Code:
-
-    claude mcp add video-search -- uv run --directory /Users/navtech/Downloads/own python -m vs.mcp_server
-
-It offers `videos`, `find`, `ask`, `look` and `alerts`, which only read and search. What it returns, pictures included, goes to that AI tool's provider. It is for this Mac only: there is no login.
+Create a key in the Connect tab and run the line it shows. The app serves MCP at `http://127.0.0.1:8080/mcp` to anyone on this Mac with a key: `videos`, `find`, `ask`, `look` and `alerts`, which only read and search. What they return, pictures included, goes to that AI tool's provider. The other pages have no login, so keep the app on this Mac.
