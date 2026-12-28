@@ -1,7 +1,10 @@
 from datetime import datetime
 
-from tests.conftest import make_video
-from tests.test_count import app, scan, zone  # noqa: F401  (app is a fixture)
+from fastapi.testclient import TestClient
+
+from tests.conftest import FakeWorker, make_video
+from tests.test_count import app, moving_sack, scan, zone  # noqa: F401  (app is a fixture)
+from vs.web import create_app
 
 
 def board(app, **params):
@@ -46,3 +49,14 @@ def test_a_video_over_two_hours_of_the_clock_is_split_between_them(store):
     frames = [[[0, 0, 1, 1, 0.9]]] * 8
     assert by_hour([(datetime(2026, 12, 24, 9, 59, 58), "box", frames)]) == [
         {"hour": 9, "watched": 2, "average": {"box": 1.0}}, {"hour": 10, "watched": 2, "average": {"box": 1.0}}]
+
+
+def test_a_crossing_the_second_look_rejected_is_not_counted(store, tmp_path):
+    video = store.add_video(make_video(tmp_path / "belt.mp4", seconds=10), "belt cam", datetime(2026, 12, 24, 9))
+    app = TestClient(create_app(store, FakeWorker(down=True), finder=moving_sack, run=lambda job: job(),
+                                checker=lambda picture, word: False), base_url="http://127.0.0.1")
+    search = app.post("/searches", json={"video_id": video.id, "word": "sack"}).json()["id"]
+    line = zone(app, [[0.5, 0], [0.5, 1]]).json()["id"]
+    assert app.get(f"/searches/{search}?zone={line}").json()["text"].startswith("About 0 sack crossed")
+    [row] = board(app)["lines"]
+    assert row["crossed"] == 0

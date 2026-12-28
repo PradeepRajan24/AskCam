@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from vs.count import BRIDGE
 from vs.find import FPS
 from vs.store import Store
-from vs.zones import crossings, follow, occupied
+from vs.zones import follow, occupied
 
 EVERYWHERE = {"name": "the picture", "points": [[0, 0], [1, 0], [1, 1], [0, 1]]}
 
@@ -26,7 +26,7 @@ def by_hour(scans: list[tuple[datetime, str, list]]) -> list[dict]:
             for hour, words in sorted(pictures.items())]
 
 
-def add_dashboard_route(app: FastAPI, store: Store, screen) -> None:
+def add_dashboard_route(app: FastAPI, store: Store, screen, over_line) -> None:
     @app.get("/dashboard")
     async def dashboard(day: str | None = None):
         all_videos = store.videos()
@@ -48,7 +48,7 @@ def add_dashboard_route(app: FastAPI, store: Store, screen) -> None:
             for drawn in (z for z in zones if z["camera"] == video.camera):
                 points, key = [tuple(p) for p in drawn["points"]], (video.camera, drawn["name"], word)
                 if len(points) == 2:
-                    lines[key] += len(crossings(tracks, points))
+                    lines[key] += len(over_line(video, search["id"], word, tracks, points))
                 else:
                     there, of = areas.get(key, (0, 0))
                     areas[key] = (there + sum(b - a for a, b in occupied(frames, points, BRIDGE)), of + len(frames))

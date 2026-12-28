@@ -1,4 +1,5 @@
 import asyncio
+import os
 import contextlib
 import logging
 from datetime import date, datetime, timedelta
@@ -99,7 +100,7 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
 
     add_video_routes(app, store, worker, watch, embed, run)
     cameras = add_camera_routes(app, store, app.state.take_in, app.state.discard)
-    add_dashboard_route(app, store, screen)
+    add_dashboard_route(app, store, screen, app.state.over_line)
     add_summary_routes(app, store, worker, app.state.agent_tools[2])
     executor, scan_now, measure = app.state.agent_tools
     launch = add_agent_routes(app, store, worker, executor, scan_now, measure, _hit)
@@ -161,7 +162,7 @@ def main():
     if embed is None:
         print(f"No {WEIGHTS}: person matching is off")
     worker = HttpWorker()
-    app = create_app(Store(Path("data")), worker, embed, finder=pod_first(worker), reader=read_question, checker=looks_like)
+    app = create_app(Store(Path(os.environ.get("VS_DATA", "data"))), worker, embed, finder=pod_first(worker), reader=read_question, checker=looks_like)
     uvicorn.run(app, host="127.0.0.1", port=8080)
 
 

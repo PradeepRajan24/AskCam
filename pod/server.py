@@ -99,7 +99,7 @@ class CheckIn(BaseModel):
 
 class AgentIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=100_000)
-    pictures: list[str] = Field(default=[], max_length=4)
+    pictures: list[str] = Field(default=[], max_length=8)
 
 
 class Models:

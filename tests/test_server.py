@@ -8,7 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from pod.server import Models, create_app
+from vs.summary import PICTURES
+from pod.server import AgentIn, Models, create_app
 from pod.tracks import Detection, greedy
 from vs.worker_api import HttpWorker, WorkerError, WorkerUnavailable
 
@@ -234,3 +235,7 @@ def test_a_pod_started_for_agents_says_it_cannot_index():
     client = TestClient(create_app(Thinker()))
     response = client.post("/index", files={"video": ("a.mp4", b"x")}, data={"duration_s": 1})
     assert response.status_code == 503 and "indexing" in response.json()["detail"]
+
+
+def test_the_pod_takes_all_the_pictures_a_summary_sends():
+    AgentIn(prompt="Summarise", pictures=["aGk="] * PICTURES)

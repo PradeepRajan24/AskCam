@@ -218,6 +218,15 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
             card.pop("at_box")
         return left, cards, next((w for w in warnings if w), "")
 
+    def over_line(video, search_id: int, word: str, tracks: list, line: list, db: Store = store) -> list:
+        """The crossings of a line, without those the second look has already rejected."""
+        over = crossings(tracks, line)
+        cards = [_thing(video, search_id, tracks[n], word, at) for at, _, n in over]
+        kept, _ = sift(video, word, cards, ask=False, db=db)
+        return [o for o, ok in zip(over, kept) if ok]
+
+    app.state.over_line = over_line
+
     def recheck(video, search_id: int, word: str, area: dict) -> None:
         key = (search_id, area["id"])
 
@@ -420,7 +429,7 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
         for drawn in (z for z in store.zones() if z["camera"] == video.camera):
             points, name = [tuple(p) for p in drawn["points"]], drawn["name"]
             if len(points) == 2:
-                over = crossings(tracks, points)
+                over = over_line(video, search_id, word, tracks, points)
                 text, marks = f"{len(over)} crossed {name}", [at / FPS for at, _, _ in over]
             else:
                 there = occupied(frames, points, BRIDGE)

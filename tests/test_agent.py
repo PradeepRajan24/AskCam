@@ -225,3 +225,39 @@ def test_a_scan_stops_when_its_agent_is_stopped(make, store):
     start(app)
     assert store.searches()[0]["status"] == "failed"
     assert app.get("/agents").json()["runs"][0]["status"] == "stopped"
+
+
+def test_a_report_with_no_text_is_sent_back_to_be_written():
+    brain = Brain(json.dumps({"tool": "report", "args": {"report": "Two."}}), call("report", text="Two sacks.", proof=[]))
+    report, _ = loop(brain)
+    assert report["text"] == "Two sacks."
+    assert "report needs its words in text" in brain.prompts[1]
+
+
+def test_the_model_is_told_when_each_piece_of_proof_happened():
+    brain = Brain(call("find", thing="sack"), call("report", text="One.", proof=[1]))
+    loop(brain, {"find": lambda args: ("seen", [{"label": "sack in bay for 5s", "start": 12}], [])})
+    assert "[1] sack in bay for 5s, starting at 12s" in brain.prompts[1]
+
+
+def seeing(tool, saw, **args):
+    return json.dumps({"saw": saw, "tool": tool, "args": args})
+
+
+LOOK = {"look": lambda args: ("attached", [], [b"jpeg"])}
+
+
+def test_what_the_model_saw_in_a_picture_is_still_in_front_of_it_at_report_time():
+    brain = Brain(call("look", at=1), seeing("look", "a man with a phone", at=2),
+                  seeing("report", "a woman driving", text="Two drivers.", proof=[]))
+    report, steps = loop(brain, LOOK)
+    assert report["text"] == "Two drivers."
+    assert "You saw: a man with a phone" in brain.prompts[2]
+    assert {"call": "what it saw", "result": "a man with a phone"} in steps
+
+
+def test_a_picture_is_shown_again_until_the_model_says_what_is_in_it():
+    brain = Brain(call("look", at=1), call("report", text="Fine.", proof=[]), seeing("report", "a man", text="A man.", proof=[]))
+    report, _ = loop(brain, LOOK)
+    assert report["text"] == "A man."
+    assert brain.pictures[2] == [b"jpeg"] and "saw" in brain.prompts[2]

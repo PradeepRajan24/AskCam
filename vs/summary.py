@@ -22,7 +22,7 @@ What the app has measured:
 Write 4 to 5 paragraphs in plain English for someone who has not watched it: what the place is, what happens from
 start to end, what the numbers show (quote them), anything that stands out, and what cannot be told from this.
 Say only what the pictures and numbers show. The pictures are moments, so do not invent what happens between them.
-"Most at one moment" is not a total. Do not guess who anyone is. No headings or lists."""
+"Most at one moment" is not a total. Do not guess who anyone is. Quote signs or labels in the picture as written, without translating them. No headings or lists."""
 
 
 def local_write(prompt: str, pictures: list[bytes], client: httpx.Client | None = None) -> str:
