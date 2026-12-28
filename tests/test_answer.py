@@ -70,8 +70,18 @@ def test_a_plural_reuses_the_scan_already_done(make, store):
     (Form("crossed", "sack", "belt", "14:00"), "No footage"),
 ], ids=["no_line", "no_area", "line_given_for_area", "area_given_for_line", "unmeasurable", "outside_the_time"])
 def test_what_cannot_be_worked_out_is_said(make, form, says):
-    data = ask(make(form)).json()
+    data = ask(make(form), "how many sacks crossed?").json()
     assert says in data["text"] and data["hits"] == []
+
+
+@pytest.mark.parametrize("zone, question", [
+    (None, "what is the count of sacks?"),
+    (None, "how many sacks are there?"),
+    ("loading", "count the sacks"),
+], ids=["count_of", "how_many", "model_guessed_a_zone"])
+def test_a_plain_count_needs_no_drawing_even_when_the_model_reads_it_as_crossing(make, zone, question):
+    data = ask(make(Form("crossed", "sack", zone)), question).json()
+    assert data["text"].startswith("Read as: find sack.") and "Draw" not in data["text"]
 
 
 @pytest.mark.parametrize("form, question", [

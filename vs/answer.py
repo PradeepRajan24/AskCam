@@ -1,4 +1,5 @@
 """A filled question form, worked out from what scans found and the drawn zones."""
+import re
 from datetime import datetime, time
 
 from vs.count import BRIDGE, _apart, _hit, _length, _note, _thing
@@ -9,6 +10,7 @@ from vs.store import Store, Video
 from vs.zones import crossings, empty, follow, occupied
 
 SHOW = 50
+MOVED = re.compile(r"cross|pass|went|go(es|ing)?\b|gone|through|enter|left|leav|came|come|mov|roll|exit", re.I)
 
 
 def _say(form: Form) -> str:
@@ -43,6 +45,8 @@ def answer(store: Store, look, sift, screen, form: Form, question: str,
                         "or missing from it, and find things by name.", "hits": []}
     if form.ask == "people":
         return None
+    if form.ask == "crossed" and not MOVED.search(question):  # the small model reads every count as a crossing
+        form = Form("seen", form.thing, None, form.start, form.end)
     if form.ask == "there" and not form.zone:
         form = Form("seen", form.thing, None, form.start, form.end)
     thing = _word(form.thing, {s["word"] for s in store.searches()})
