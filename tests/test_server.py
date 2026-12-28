@@ -1,3 +1,4 @@
+import base64
 import io
 from datetime import date, datetime
 
@@ -205,3 +206,22 @@ def test_a_find_only_pod_loads_the_detector_before_the_first_request(monkeypatch
     assert loaded == [1]
     models.find([1, 2], "box")
     assert loaded == [1]
+
+
+def test_the_pod_answers_an_agent_step_with_the_checking_model():
+    class Thinker:
+        vlm = object()
+
+        def generate(self, prompt, images=(), tokens=200):
+            return f"{prompt}:{[bytes(i) for i in images]}:{tokens}"
+
+    client = TestClient(create_app(Thinker()))
+    reply = client.post("/agent", json={"prompt": "go", "pictures": [base64.b64encode(b"x").decode()]}).json()
+    assert reply == {"reply": "go:[b'x']:1000"}
+    assert client.get("/health").json() == {"agent": True}
+
+
+def test_a_pod_without_the_checking_model_says_it_cannot_run_agents():
+    client = TestClient(create_app(object()))
+    assert client.get("/health").json() == {"agent": False}
+    assert client.post("/agent", json={"prompt": "go"}).status_code == 503

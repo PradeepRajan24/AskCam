@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from vs.find import pod_first
+from vs.agents import add_agent_routes
 from vs.answer import answer
 from vs.count import add_routes
 from vs.form import NoModel, looks_like, read_question
@@ -70,6 +71,8 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
     look, watch, sift, screen = add_routes(app, store, finder, run, checker)
 
     add_video_routes(app, store, worker, watch, embed, run)
+    executor, scan_now, measure = app.state.agent_tools
+    add_agent_routes(app, store, worker, executor, scan_now, measure, _hit)
 
     # ponytail: async handlers run one at a time, which keeps one SQLite connection safe for a single user
     @app.get("/")

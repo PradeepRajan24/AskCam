@@ -97,24 +97,35 @@ class CheckIn(BaseModel):
     condition: str
 
 
+class AgentIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=100_000)
+    pictures: list[str] = Field(default=[], max_length=4)
+
+
 class Models:
+    one_at_a_time = Lock()  # two batches at once run the card out of memory
+
     def __init__(self):
-        self.detector_by_name, self.one_at_a_time = None, Lock()  # two batches at once run a 24 GB card out
+        self.detector_by_name = None
         if os.environ.get("FIND_ONLY"):  # finding named things needs one small model and any card
             self.detector_by_name = load_detector()  # now, so that two first requests cannot both load it
             return
         import torch
-        from rfdetr import RFDETRLarge
-        from rfdetr.assets.coco_classes import COCO_CLASSES
-        from transformers import AutoModel, AutoModelForImageTextToText, AutoProcessor
+        from transformers import AutoModel, AutoProcessor
 
-        self.torch, self.names = torch, COCO_CLASSES
-        self.detector = RFDETRLarge()
+        self.torch = torch
+        if not os.environ.get("AGENT_ONLY"):  # agents need no indexing detector or person weights
+            from rfdetr import RFDETRLarge
+            from rfdetr.assets.coco_classes import COCO_CLASSES
+
+            self.names, self.detector = COCO_CLASSES, RFDETRLarge()
         clip = "google/siglip2-base-patch16-384"
         self.clip = AutoModel.from_pretrained(clip).to("cuda").eval()
         self.clip_processor = AutoProcessor.from_pretrained(clip)
         if os.environ.get("INDEX_ONLY"):  # indexing needs no checking model, so a smaller card will do
             return
+        from transformers import AutoModelForImageTextToText
+
         vlm = "Qwen/Qwen3.8-27B"  # about 56 GB, needs an 80 GB card
         self.vlm = AutoModelForImageTextToText.from_pretrained(vlm, dtype="auto").to("cuda").eval()
         self.vlm_processor = AutoProcessor.from_pretrained(vlm)
@@ -175,10 +186,10 @@ class Models:
         with self.torch.no_grad():
             return _features(self.clip.get_text_features(**inputs))[0]
 
-    def generate(self, prompt: str, images=()) -> str:
-        return self.generate_many(prompt, [images])[0]
+    def generate(self, prompt: str, images=(), tokens: int = 200) -> str:
+        return self.generate_many(prompt, [images], tokens)[0]
 
-    def generate_many(self, prompt: str, image_sets) -> list[str]:
+    def generate_many(self, prompt: str, image_sets, tokens: int = 200) -> list[str]:
         """The same prompt about several sets of pictures, answered as one batch."""
         from PIL import Image
 
@@ -190,8 +201,8 @@ class Models:
         ]
         pictures = [Image.open(io.BytesIO(i)).convert("RGB") for images in image_sets for i in images]
         inputs = self.vlm_processor(text=texts, images=pictures or None, padding=True, return_tensors="pt").to("cuda")
-        with self.torch.no_grad():
-            out = self.vlm.generate(**inputs, max_new_tokens=200, do_sample=False)
+        with self.one_at_a_time, self.torch.no_grad():
+            out = self.vlm.generate(**inputs, max_new_tokens=tokens, do_sample=False)
         replies = self.vlm_processor.batch_decode(out[:, inputs.input_ids.shape[1]:], skip_special_tokens=True)
         return [re.sub(r"(?s)^.*</think>", "", reply).strip() for reply in replies]
 
@@ -247,6 +258,17 @@ def create_app(models) -> FastAPI:
         except UnidentifiedImageError as error:
             raise HTTPException(422, "Not a picture") from error
         return {"boxes": models.find(images, word)}
+
+    @app.get("/health")
+    def health():
+        return {"agent": getattr(models, "vlm", None) is not None}
+
+    @app.post("/agent")
+    def agent(body: AgentIn):
+        if getattr(models, "vlm", None) is None:
+            raise HTTPException(503, "This pod was started without the agent's model")
+        pictures = [base64.b64decode(p) for p in body.pictures]
+        return {"reply": models.generate(body.prompt, pictures, 1000)}
 
     @app.post("/embed_text")
     def embed_text(body: TextIn):

@@ -135,6 +135,14 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
             queue(search["id"], video, word)
         return search["id"]
 
+    def scan_now(video, word: str, db: Store) -> dict:
+        """Scan on the caller's thread, which is already the one that does scans."""
+        search = db.add_search(video.id, word)
+        if search["status"] != "done":
+            db.finish_search(search["id"], "running")
+            job(search["id"], video, word)
+        return db.search(search["id"])
+
     def watch(camera: str) -> None:
         zones = {z["id"] for z in store.zones() if z["camera"] == camera}
         for word in {m["word"] for m in store.monitors() if m["zone_id"] in zones}:
@@ -315,36 +323,34 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
         store.remove_search(search_id)
         return {}
 
-    @app.get("/searches/{search_id}")
-    async def result(search_id: int, zone: int | None = None):
-        search = known_search(search_id)
-        video, word = known_video(search["video_id"]), search["word"]
-        frames = store.search_frames(search_id)
+    def measure(video, search_id: int, word: str, zone: int | None, db: Store = store) -> dict:
+        """What a scan found, over the whole picture or against one zone."""
+        frames = db.search_frames(search_id)
         tracks = follow(frames)
         doubtful, warning = [], ""
 
         if zone is None:
             seen = [n for n, t in enumerate(tracks) if len(t) >= 4]
             cards = [_thing(video, search_id, tracks[n], word) for n in seen]
-            kept, warning = sift(video, word, cards)
+            kept, warning = sift(video, word, cards, db=db)
             hits, doubtful = _apart(cards, kept)
             text = f"About {len(hits)} separate {word} sightings. One thing lost and found again counts twice."
         else:
-            drawn = next((z for z in store.zones() if z["id"] == zone and z["camera"] == video.camera), None)
+            drawn = next((z for z in db.zones() if z["id"] == zone and z["camera"] == video.camera), None)
             if not drawn:
                 raise HTTPException(404, "No such zone on this camera")
             points, name = [tuple(p) for p in drawn["points"]], drawn["name"]
             if len(points) == 2:
                 over = crossings(tracks, points)
                 cards = [_thing(video, search_id, tracks[n], f"{word} crossing {name}", at) for at, _, n in over]
-                kept, warning = sift(video, word, cards)
+                kept, warning = sift(video, word, cards, db=db)
                 hits, doubtful = _apart(cards, kept)
                 over = [o for o, ok in zip(over, kept) if ok]
                 ways = sum(way > 0 for _, way, _ in over), sum(way < 0 for _, way, _ in over)
                 text = (f"About {len(over)} {word} crossed {name} ({max(ways)} one way, {min(ways)} the other). "
                         "Check the pictures: other things can be taken for it.")
             else:
-                frames, doubtful, warning = screen(video, search_id, word, frames, drawn)
+                frames, doubtful, warning = screen(video, search_id, word, frames, drawn, db=db)
                 there = occupied(frames, points, BRIDGE)
                 gaps = empty(there, len(frames))
                 longest = max(gaps, key=lambda g: g[1] - g[0], default=(0, 0))
@@ -355,10 +361,17 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
                     hits.insert(0, _hit(video, f"empty for {_length((longest[1] - longest[0]) / FPS)}", *longest))
         if doubtful:
             text += f" {len(doubtful)} more looked like something else and are listed apart."
-        text = f"{text} {warning}".strip()
+        return {"text": f"{text} {warning}".strip(), "hits": hits[:SHOW], "doubtful": doubtful[:SHOW]}
+
+    @app.get("/searches/{search_id}")
+    async def result(search_id: int, zone: int | None = None):
+        search = known_search(search_id)
+        found = measure(known_video(search["video_id"]), search_id, search["word"], zone)
         if search["status"] != "done":
-            text = f"Not finished ({search['done']} of {search['total']} pictures), so this covers only the start. {text}"
-        return {"text": text, "hits": hits[:SHOW], "doubtful": doubtful[:SHOW]}
+            found["text"] = (f"Not finished ({search['done']} of {search['total']} pictures), "
+                             f"so this covers only the start. {found['text']}")
+        return found
+
 
     @app.get("/video/{video_id}")
     async def whole(video_id: str):
@@ -416,4 +429,5 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
         if search["status"] in ("new", "running") and (video := store.video(search["video_id"])):
             queue(search["id"], video, search["word"])
 
+    app.state.agent_tools = (run, scan_now, measure)
     return look, watch, sift, screen

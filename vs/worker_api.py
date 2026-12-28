@@ -108,6 +108,17 @@ class HttpWorker:
         files = [("pictures", (f"{n}.jpg", picture, "image/jpeg")) for n, picture in enumerate(pictures)]
         return self._post("/find", files=files, data={"word": word})["boxes"]
 
+    def ready(self) -> bool:
+        """Is a pod with the agent's model connected?"""
+        try:
+            return bool(self.client.get("/health", timeout=2).json()["agent"])
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return False
+
+    def agent(self, prompt: str, pictures: list[bytes]) -> str:
+        sent = [base64.b64encode(p).decode() for p in pictures]
+        return self._post("/agent", json={"prompt": prompt, "pictures": sent})["reply"]
+
     def check(self, crop_sets: list[list[bytes]], condition: str) -> list[Verdict]:
         items = [[base64.b64encode(c).decode() for c in crops] for crops in crop_sets]
         return self._post("/check", json={"items": items, "condition": condition})["verdicts"]

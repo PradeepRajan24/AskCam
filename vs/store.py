@@ -27,6 +27,12 @@ CREATE TABLE IF NOT EXISTS searches(
   total INTEGER NOT NULL DEFAULT 0, frames TEXT NOT NULL DEFAULT '[]', UNIQUE(video_id, word));
 CREATE TABLE IF NOT EXISTS seen_checks(
   picture TEXT NOT NULL, word TEXT NOT NULL, ok INTEGER NOT NULL, PRIMARY KEY(picture, word));
+CREATE TABLE IF NOT EXISTS agents(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, job TEXT NOT NULL, video_ids TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_runs(
+  id INTEGER PRIMARY KEY, agent_id INTEGER NOT NULL, name TEXT NOT NULL, job TEXT NOT NULL, video_ids TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued', steps TEXT NOT NULL DEFAULT '[]', report TEXT NOT NULL DEFAULT '',
+  proof TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, question TEXT NOT NULL, plan TEXT NOT NULL);
 -- ponytail: the table is named for the checking model; rename it when the model changes
 CREATE TABLE IF NOT EXISTS checks_qwen38(
@@ -239,3 +245,45 @@ class Store:
             self.db.execute("DELETE FROM seen_checks WHERE picture LIKE ?", (f"{video_id}-%",))
             for table, column in (("tracks", "video_id"), ("searches", "video_id"), ("videos", "id")):
                 self.db.execute(f"DELETE FROM {table} WHERE {column} = ?", (video_id,))
+
+    def add_agent(self, name: str, job: str, video_ids: list[str]) -> int:
+        with self.db:
+            return self.db.execute("INSERT INTO agents(name, job, video_ids) VALUES(?,?,?)",
+                                   (name, job, json.dumps(video_ids))).lastrowid
+
+    def agents(self) -> list[dict]:
+        rows = self.db.execute("SELECT id, name, job, video_ids FROM agents ORDER BY id")
+        return [{"id": i, "name": n, "job": j, "video_ids": json.loads(v)} for i, n, j, v in rows]
+
+    def remove_agent(self, agent_id: int) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM agents WHERE id = ?", (agent_id,))
+            self.db.execute("DELETE FROM agent_runs WHERE agent_id = ?", (agent_id,))
+
+    def add_run(self, agent: dict) -> int:
+        with self.db:
+            return self.db.execute("INSERT INTO agent_runs(agent_id, name, job, video_ids) VALUES(?,?,?,?)",
+                                   (agent["id"], agent["name"], agent["job"], json.dumps(agent["video_ids"]))).lastrowid
+
+    def runs(self, run_id: int | None = None) -> list[dict]:
+        keys = ("id", "agent_id", "name", "job", "video_ids", "status", "steps", "report", "proof")
+        where, args = ("WHERE id = ? ", (run_id,)) if run_id is not None else ("", ())
+        rows = self.db.execute(f"SELECT {', '.join(keys)} FROM agent_runs {where}ORDER BY id DESC", args)
+        return [{k: json.loads(v) if k in ("video_ids", "steps", "proof") else v for k, v in zip(keys, row)}
+                for row in rows]
+
+    def run(self, run_id: int) -> dict | None:
+        return next(iter(self.runs(run_id)), None)
+
+    def save_run(self, run_id: int, **values) -> None:
+        """Change status, steps, report or proof."""
+        if unknown := values.keys() - {"status", "steps", "report", "proof"}:
+            raise ValueError(f"not a run field: {unknown}")
+        sets = ", ".join(f"{key} = ?" for key in values)
+        with self.db:
+            self.db.execute(f"UPDATE agent_runs SET {sets} WHERE id = ?",
+                            (*(json.dumps(v) if k in ("steps", "proof") else v for k, v in values.items()), run_id))
+
+    def remove_run(self, run_id: int) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM agent_runs WHERE id = ?", (run_id,))

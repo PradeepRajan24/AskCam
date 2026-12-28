@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Agents from './Agents.jsx'
 import Alerts from './Alerts.jsx'
 import { usePoll } from './api.js'
 import { useAsk } from './Ask.jsx'
@@ -7,8 +8,9 @@ import Search from './Search.jsx'
 import Videos from './Videos.jsx'
 import Zones from './Zones.jsx'
 
-const TABS = ['search', 'alerts', 'zones', 'videos']
+const TABS = ['search', 'agents', 'alerts', 'zones', 'videos']
 const ICONS = {
+  agents: 'M5 9h14v10H5zM12 9V5M12 5h.01M9 13h.01M15 13h.01M9 16h6',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.5 16.5L21 21',
   alerts: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
   zones: 'M5 7l12-3 3 12-12 4zM5 7h.01M17 4h.01M20 16h.01M8 20h.01',
@@ -72,6 +74,7 @@ export default function App() {
       <main>
         <Error_>{down}</Error_>
         {tab === 'search' && needsVideo(video && <Search videos={videos} video={video} onVideo={pick} zones={zones} searches={searchData?.searches ?? []} refresh={refreshSearches} jump={jump} seek={seek} open={open} ask={ask} />)}
+        {tab === 'agents' && <Agents videos={videos} onOpen={open} />}
         {tab === 'alerts' && <Alerts zones={zones} alerts={alerts} refresh={refreshAlerts} open={open} preset={preset} />}
         {tab === 'zones' && needsVideo(video && <Zones videos={videos} video={video} onVideo={pick} zones={zones} refresh={async () => { await refreshZones(); refreshAlerts() }} onAlert={(id) => { setPreset(id); location.hash = 'alerts' }} />)}
         {tab === 'videos' && <Videos videos={videos} refresh={refreshVideos} open={open} />}

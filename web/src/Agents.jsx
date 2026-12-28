@@ -1,0 +1,99 @@
+import { useState } from 'react'
+import { api, useAction, usePoll } from './api.js'
+import { Error_, Hits, videoName } from './bits.jsx'
+
+const WORKING = ['queued', 'running']
+
+function Run({ run, onOpen, onStop, onRemove }) {
+  const working = WORKING.includes(run.status)
+  return (
+    <li className="run">
+      <header>
+        <strong>{run.name}</strong>
+        <span className={`state ${run.status}`}>{run.status}</span>
+        <button type="button" className="quiet" onClick={working ? onStop : onRemove}>{working ? 'Stop' : 'Remove'}</button>
+      </header>
+      <small>{run.job}</small>
+      {run.report && <p className="report">{run.report}</p>}
+      {run.status === 'done' && run.proof.length === 0 && <p className="hint">No proof was linked to this report, so check it yourself.</p>}
+      {run.proof.length > 0 && <Hits hits={run.proof.map((card) => ({ ...card, label: `[${card.n}] ${card.label}` }))} onOpen={onOpen} />}
+      {run.steps.length > 0 && (
+        <details open={working}>
+          <summary>{run.steps.length} step{run.steps.length > 1 ? 's' : ''}</summary>
+          <ol>
+            {run.steps.map((step, i) => <li key={i}><code>{step.call}</code><small>{step.result}</small></li>)}
+          </ol>
+        </details>
+      )}
+    </li>
+  )
+}
+
+export default function Agents({ videos, onOpen }) {
+  const [data, refresh, down] = usePoll('/agents')
+  const [name, setName] = useState('')
+  const [job, setJob] = useState('')
+  const [chosen, setChosen] = useState([])
+  const action = useAction()
+  const call = (url, method, body) => action.run(async () => { await api(url, { method, body }); await refresh() })
+  const agents = data?.agents ?? []
+
+  return (
+    <div className="page">
+      <h1>Agents</h1>
+      {data && !data.ready && <p className="notice">No GPU pod is connected. You can save agents now; they run once a pod is up.</p>}
+      <form
+        className="add"
+        onSubmit={async (event) => {
+          event.preventDefault()
+          const saved = await action.run(async () => {
+            await api('/agents', { method: 'POST', body: { name, job, video_ids: chosen } })
+            await refresh()
+          })
+          if (saved) { setName(''); setJob(''); setChosen([]) }
+        }}
+      >
+        <h2>New agent</h2>
+        <label className="wide">Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Evening loading check" required maxLength={60} /></label>
+        <label className="wide">Job, in your own words
+          <textarea value={job} onChange={(e) => setJob(e.target.value)} rows={3} required minLength={3} maxLength={2000} placeholder="Count the sacks that went over the belt and tell me anything unusual." />
+        </label>
+        <label className="wide">Videos it may use (none picked means all)
+          <select multiple size={5} value={chosen} onChange={(e) => setChosen([...e.target.selectedOptions].map((o) => o.value))}>
+            {videos.map((video) => <option key={video.id} value={video.id}>{videoName(video)}</option>)}
+          </select>
+        </label>
+        <button disabled={action.busy}>Save agent</button>
+      </form>
+      <Error_>{action.error || down}</Error_>
+
+      {agents.length > 0 && (
+        <>
+          <h2>Saved</h2>
+          <ul className="rows">
+            {agents.map((agent) => (
+              <li key={agent.id}>
+                <span><strong>{agent.name}</strong><small>{agent.job}</small></span>
+                <span className="actions">
+                  <button type="button" disabled={!data.ready || action.busy} title={data.ready ? '' : 'Needs the GPU pod'} onClick={() => call(`/agents/${agent.id}/run`, 'POST')}>Run</button>
+                  <button type="button" className="quiet" onClick={() => window.confirm(`Delete ${agent.name} and its past reports?`) && call(`/agents/${agent.id}`, 'DELETE')}>Delete</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {data?.runs.length > 0 && (
+        <>
+          <h2>Runs</h2>
+          <ul className="runs">
+            {data.runs.map((run) => (
+              <Run key={run.id} run={run} onOpen={onOpen} onStop={() => call(`/runs/${run.id}/stop`, 'POST')} onRemove={() => call(`/runs/${run.id}`, 'DELETE')} />
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
