@@ -9,10 +9,11 @@ from time import monotonic
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, confloat
+from pydantic import BaseModel, Field, confloat, conint, model_validator
 
 from vs.find import FPS, frame, load_finder, scan
 from vs.form import NoModel
+from vs.hours import within
 from vs.media import cut_clip
 from vs.store import Store
 from vs.zones import centre, crossings, empty, follow, inside, occupied
@@ -43,6 +44,15 @@ class MonitorIn(BaseModel):
     zone_id: int
     missing: bool
     minutes: float = Field(ge=0, le=24 * 60)
+    from_time: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    to_time: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    days: list[conint(ge=0, le=6)] = Field([], max_length=7)  # 0 is Monday
+
+    @model_validator(mode="after")
+    def both_ends(self):
+        if bool(self.from_time) != bool(self.to_time):
+            raise ValueError("Give both a start and an end time, or neither.")
+        return self
 
 
 def _plain(word: str) -> str:
@@ -263,7 +273,8 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
             raise HTTPException(404, "Zone not found")
         if len(area["points"]) < 3:
             raise HTTPException(400, "Draw an area (3 or more points); a line has no inside.")
-        monitor = store.add_monitor(_plain(body.word), area["id"], body.missing, body.minutes)
+        monitor = store.add_monitor(_plain(body.word), area["id"], body.missing, body.minutes,
+                                    body.from_time, body.to_time, body.days)
         watch(area["camera"])
         return {"id": monitor}
 
@@ -273,8 +284,7 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
         return {}
 
     # ponytail: alerts are worked out from the stored scans on every read; keep a table once something sends them
-    @app.get("/alerts")
-    async def alerts():
+    def current_alerts() -> dict:
         zones = {z["id"]: z for z in store.zones()}
         searches = {(s["video_id"], s["word"]): s for s in store.searches()}
         monitors, hits, doubtful = [], [], []
@@ -301,6 +311,7 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
                 spans = occupied(frames, [tuple(p) for p in area["points"]], BRIDGE)
                 if monitor["missing"]:
                     spans = empty(spans, len(frames))
+                spans = within(video.started_at, spans, monitor, FPS)
                 hits += [_hit(video, f"{word} {state} for {_length((b - a) / FPS)}", a, b)
                          for a, b in spans if (b - a) / FPS >= monitor["minutes"] * 60]
             notes = [_note(waiting), f"{pending} video(s) {PENDING}" if pending else "",
@@ -308,6 +319,10 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
             monitors.append(monitor | {"zone": area["name"], "camera": area["camera"],
                                        "note": "; ".join(n for n in notes if n)})
         return {"monitors": monitors, "hits": hits[:SHOW], "doubtful": doubtful[:SHOW]}
+
+    @app.get("/alerts")
+    async def alerts():
+        return current_alerts()
 
     @app.delete("/zones/{zone_id}")
     async def remove_zone(zone_id: int):
@@ -436,4 +451,5 @@ def add_routes(app: FastAPI, store: Store, finder=None, run=None, checker=None) 
             queue(search["id"], video, search["word"])
 
     app.state.agent_tools = (run, scan_now, measure)
+    app.state.current_alerts = current_alerts
     return look, watch, sift, screen

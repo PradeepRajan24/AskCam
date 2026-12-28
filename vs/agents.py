@@ -1,6 +1,6 @@
 """Saved agents and their runs: the routes, and the tools an agent may use. Tools only read and search."""
 import logging
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -16,7 +16,15 @@ from vs.store import Store
 CARDS = 5  # pictures of proof one tool call offers
 
 
-class AgentIn(BaseModel):
+CLOCK = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class ScheduleIn(BaseModel):
+    daily: str | None = Field(None, pattern=CLOCK)  # this Mac's time
+    on_new: bool = False
+
+
+class AgentIn(ScheduleIn):
     name: str = Field(min_length=1, max_length=60)
     job: str = Field(min_length=3, max_length=2000)
     video_ids: list[str] = []  # none means every video
@@ -94,7 +102,8 @@ def _tools(db: Store, videos: dict, worker, scan_now, measure, card_of, stopped)
     return {"find": find, "look": look, "people": people}
 
 
-def add_agent_routes(app: FastAPI, store: Store, worker, run, scan_now, measure, card_of) -> None:
+def add_agent_routes(app: FastAPI, store: Store, worker, run, scan_now, measure, card_of):
+    """Adds the routes and returns how to start a saved agent."""
     for old in store.runs():
         if old["status"] in ("queued", "running"):
             store.save_run(old["id"], status="stopped", report="The app was restarted during this run.")
@@ -134,9 +143,33 @@ def add_agent_routes(app: FastAPI, store: Store, worker, run, scan_now, measure,
         # off the event loop: a hanging pod must not freeze the other pages
         return {"ready": await run_in_threadpool(worker.ready), "agents": store.agents(), "runs": store.runs()[:20]}
 
+    def schedule(agent_id: int, when: ScheduleIn) -> None:
+        now = datetime.now()
+        passed = when.daily and f"{now:%H:%M}" >= when.daily  # today's time has gone: start tomorrow
+        store.set_schedule(agent_id, daily=when.daily, on_new=when.on_new, last=f"{now:%Y-%m-%d}" if passed else None,
+                           known=[v.id for v in store.videos()])
+
     @app.post("/agents")
     async def add(body: AgentIn):
-        return {"id": store.add_agent(body.name.strip(), body.job.strip(), body.video_ids)}
+        agent_id = store.add_agent(body.name.strip(), body.job.strip(), body.video_ids)
+        schedule(agent_id, body)
+        return {"id": agent_id}
+
+    @app.put("/agents/{agent_id}/schedule")
+    async def reschedule(agent_id: int, body: ScheduleIn):
+        if not any(a["id"] == agent_id for a in store.agents()):
+            raise HTTPException(404, "Agent not found")
+        schedule(agent_id, body)
+        return {}
+
+    async def launch(agent: dict) -> int:
+        """Start a run nobody is watching for; without a pod it is recorded as not having happened."""
+        run_id = store.add_run(agent)
+        if await run_in_threadpool(worker.ready):
+            run(lambda: job(run_id))
+        else:
+            store.save_run(run_id, status="failed", report="No GPU pod was connected, so this scheduled run did not happen.")
+        return run_id
 
     @app.delete("/agents/{agent_id}")
     async def remove(agent_id: int):
@@ -165,3 +198,5 @@ def add_agent_routes(app: FastAPI, store: Store, worker, run, scan_now, measure,
     async def forget(run_id: int):
         store.remove_run(run_id)
         return {}
+
+    return launch

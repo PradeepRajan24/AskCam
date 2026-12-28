@@ -52,3 +52,7 @@ Create a key in the Connect tab and run the line it shows. The app serves MCP at
 ## Dashboard
 
 The first tab: counts, busiest hours, line crossings, time in areas and latest alerts, worked out from finished scans. Hours come from the recording start given when a video was added.
+
+## Schedules, notifications and alert hours
+
+An agent can run every day at a set time (this Mac's clock) or on each new video. This happens only while the app is open, and needs the pod up then; otherwise the run is recorded as not having happened. New alerts and agent reports can go to Slack, email or WhatsApp (through Twilio), set up at the bottom of the Alerts tab. Those settings are stored unencrypted in `data/index.db`, and what is sent leaves this Mac. An alert rule can be limited to hours and days, by the recording's own time.

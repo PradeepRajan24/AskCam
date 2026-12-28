@@ -1,10 +1,16 @@
 import { useState } from 'react'
 import { api, useAction } from './api.js'
 import { Empty, Error_, Hits } from './bits.jsx'
+import Notify from './Notify.jsx'
+
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const WHEN = { '': ['Every day', []], weekdays: ['Weekdays', [0, 1, 2, 3, 4]], weekends: ['Weekends', [5, 6]], ...Object.fromEntries(DAYS.map((d, i) => [d, [`${d} only`, [i]]])) }
+
+const hours = (m) => [m.from && `${m.from} to ${m.to}`, m.days.length > 0 && m.days.map((d) => DAYS[d]).join(', ')].filter(Boolean).join(', ')
 
 export default function Alerts({ zones, alerts, refresh, open, preset }) {
   const areas = zones.filter((zone) => zone.points.length > 2)
-  const [form, setForm] = useState({ word: '', missing: false, zone: preset ?? '', minutes: 10 })
+  const [form, setForm] = useState({ word: '', missing: false, zone: preset ?? '', minutes: 10, from: '', to: '', days: '' })
   const action = useAction()
   const set = (key) => (event) => setForm((old) => ({ ...old, [key]: event.target.value }))
   const zone = areas.find((a) => String(a.id) === String(form.zone)) ?? areas[0]
@@ -23,7 +29,7 @@ export default function Alerts({ zones, alerts, refresh, open, preset }) {
           onSubmit={(event) => {
             event.preventDefault()
             action.run(async () => {
-              await api('/monitors', { method: 'POST', body: { word: form.word.trim(), zone_id: zone.id, missing: form.missing, minutes: Number(form.minutes) } })
+              await api('/monitors', { method: 'POST', body: { word: form.word.trim(), zone_id: zone.id, missing: form.missing, minutes: Number(form.minutes), from_time: form.from || null, to_time: form.to || null, days: WHEN[form.days][1] } })
               setForm((old) => ({ ...old, word: '' }))
               await refresh()
             })
@@ -41,6 +47,14 @@ export default function Alerts({ zones, alerts, refresh, open, preset }) {
           for
           <input type="number" min="0" max="1440" step="any" value={form.minutes} onChange={set('minutes')} aria-label="Minutes" required />
           minutes or more{Number(form.minutes) === 0 && ' (any time at all)'}
+          , only from
+          <input type="time" value={form.from} onChange={set('from')} aria-label="From" required={Boolean(form.to)} />
+          to
+          <input type="time" value={form.to} onChange={set('to')} aria-label="To" required={Boolean(form.from)} />
+          on
+          <select value={form.days} onChange={set('days')} aria-label="Days">
+            {Object.entries(WHEN).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+          </select>
           <button disabled={action.busy}>Add alert</button>
         </form>
       )}
@@ -54,7 +68,7 @@ export default function Alerts({ zones, alerts, refresh, open, preset }) {
             <tbody>
               {alerts.monitors.map((m) => (
                 <tr key={m.id}>
-                  <td>{m.word} {m.missing ? 'is missing from' : 'is in'} {m.zone}{m.minutes > 0 && ` for ${m.minutes} min`}</td>
+                  <td>{m.word} {m.missing ? 'is missing from' : 'is in'} {m.zone}{m.minutes > 0 && ` for ${m.minutes} min`}{hours(m) && `, ${hours(m)}`}</td>
                   <td>{m.camera}</td>
                   <td>{m.note || 'Watching all its videos'}</td>
                   <td>
@@ -75,6 +89,7 @@ export default function Alerts({ zones, alerts, refresh, open, preset }) {
           )}
         </>
       )}
+      <Notify />
     </div>
   )
 }

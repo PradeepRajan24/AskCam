@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import logging
 from datetime import date, datetime, timedelta
@@ -18,6 +19,8 @@ from vs.count import add_routes
 from vs.dashboard import add_dashboard_route
 from vs.form import NoModel, looks_like, read_question
 from vs.media import cut_clip
+from vs.notify import add_notify_routes
+from vs.schedule import add_schedule
 from vs.query import Hit, _about_seats, ask, similar
 from vs.seats import Empty, seats_for
 from vs.reid import WEIGHTS, load_embedder
@@ -59,8 +62,17 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
     """own is how the MCP tools reach this app."""
     @contextlib.asynccontextmanager
     async def lifespan(app):
+        async def clock():
+            while True:
+                await asyncio.sleep(30)
+                await app.state.tick(datetime.now())
+
         async with serving:
-            yield
+            ticking = asyncio.create_task(clock())
+            try:
+                yield
+            finally:
+                ticking.cancel()
 
     app = FastAPI(lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -84,7 +96,10 @@ def create_app(store: Store, worker: Worker, embed=None, finder=None, run=None, 
     add_video_routes(app, store, worker, watch, embed, run)
     add_dashboard_route(app, store, screen)
     executor, scan_now, measure = app.state.agent_tools
-    add_agent_routes(app, store, worker, executor, scan_now, measure, _hit)
+    launch = add_agent_routes(app, store, worker, executor, scan_now, measure, _hit)
+    add_schedule(app, store, launch, app.state.current_alerts)
+    add_notify_routes(app, store, lambda: app.state.mark_all_sent())
+    app.state.store = store
 
     # ponytail: async handlers run one at a time, which keeps one SQLite connection safe for a single user
     @app.get("/")

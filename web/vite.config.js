@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 // The dev server forwards these to the Python server on 8080, which also serves the built page.
-const api = ['agents', 'dashboard', 'keys', 'mcp', 'runs', 'videos', 'video', 'zones', 'monitors', 'alerts', 'searches', 'seen', 'moment', 'ask', 'similar', 'clips', 'footage', 'frame']
+const api = ['agents', 'notify', 'dashboard', 'keys', 'mcp', 'runs', 'videos', 'video', 'zones', 'monitors', 'alerts', 'searches', 'seen', 'moment', 'ask', 'similar', 'clips', 'footage', 'frame']
 
 export default defineConfig({
   plugins: [react()],

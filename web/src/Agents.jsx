@@ -4,6 +4,29 @@ import { Error_, Hits, videoName } from './bits.jsx'
 
 const WORKING = ['queued', 'running']
 
+function Schedule({ daily, onNew, onChange }) {
+  return (
+    <span className="schedule">
+      <label>Every day at <input type="time" value={daily} onChange={(e) => onChange({ daily: e.target.value, on_new: onNew })} /></label>
+      <label><input type="checkbox" checked={onNew} onChange={(e) => onChange({ daily, on_new: e.target.checked })} /> On each new video</label>
+    </span>
+  )
+}
+
+// holds edits until saved, so the refresh every few seconds does not undo them
+function SavedSchedule({ agent, onSave }) {
+  const saved = { daily: agent.daily ?? '', on_new: agent.on_new }
+  const [draft, setDraft] = useState(null)
+  const shown = draft ?? saved
+  const changed = shown.daily !== saved.daily || shown.on_new !== saved.on_new
+  return (
+    <>
+      <Schedule daily={shown.daily} onNew={shown.on_new} onChange={setDraft} />
+      {changed && <button type="button" onClick={async () => { if (await onSave(shown)) setDraft(null) }}>Save schedule</button>}
+    </>
+  )
+}
+
 function Run({ run, onOpen, onStop, onRemove }) {
   const working = WORKING.includes(run.status)
   return (
@@ -34,6 +57,7 @@ export default function Agents({ videos, onOpen }) {
   const [name, setName] = useState('')
   const [job, setJob] = useState('')
   const [chosen, setChosen] = useState([])
+  const [when, setWhen] = useState({ daily: '', on_new: false })
   const action = useAction()
   const call = (url, method, body) => action.run(async () => { await api(url, { method, body }); await refresh() })
   const agents = data?.agents ?? []
@@ -47,10 +71,10 @@ export default function Agents({ videos, onOpen }) {
         onSubmit={async (event) => {
           event.preventDefault()
           const saved = await action.run(async () => {
-            await api('/agents', { method: 'POST', body: { name, job, video_ids: chosen } })
+            await api('/agents', { method: 'POST', body: { name, job, video_ids: chosen, daily: when.daily || null, on_new: when.on_new } })
             await refresh()
           })
-          if (saved) { setName(''); setJob(''); setChosen([]) }
+          if (saved) { setName(''); setJob(''); setChosen([]); setWhen({ daily: '', on_new: false }) }
         }}
       >
         <h2>New agent</h2>
@@ -63,6 +87,10 @@ export default function Agents({ videos, onOpen }) {
             {videos.map((video) => <option key={video.id} value={video.id}>{videoName(video)}</option>)}
           </select>
         </label>
+        <div className="wide">
+          <Schedule daily={when.daily} onNew={when.on_new} onChange={setWhen} />
+          <p className="hint">Leave both empty to run it only by hand. Schedules work while the app is open and need the GPU pod up at that time.</p>
+        </div>
         <button disabled={action.busy}>Save agent</button>
       </form>
       <Error_>{action.error || down}</Error_>
@@ -73,7 +101,11 @@ export default function Agents({ videos, onOpen }) {
           <ul className="rows">
             {agents.map((agent) => (
               <li key={agent.id}>
-                <span><strong>{agent.name}</strong><small>{agent.job}</small></span>
+                <span>
+                  <strong>{agent.name}</strong><small>{agent.job}</small>
+                  <SavedSchedule agent={agent}
+                    onSave={(next) => call(`/agents/${agent.id}/schedule`, 'PUT', { daily: next.daily || null, on_new: next.on_new })} />
+                </span>
                 <span className="actions">
                   <button type="button" disabled={!data.ready || action.busy} title={data.ready ? '' : 'Needs the GPU pod'} onClick={() => call(`/agents/${agent.id}/run`, 'POST')}>Run</button>
                   <button type="button" className="quiet" onClick={() => window.confirm(`Delete ${agent.name} and its past reports?`) && call(`/agents/${agent.id}`, 'DELETE')}>Delete</button>

@@ -154,6 +154,14 @@ textarea { resize: vertical; font-size: 14px; color: var(--ink); }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
 @media (max-width: 1100px) { .two { grid-template-columns: minmax(0, 1fr); } }
 
+.schedule { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; margin-top: .4rem; }
+.schedule label { display: flex; flex-direction: row; gap: .4rem; align-items: center; margin: 0; }
+.schedule input { width: auto; }
+.channel { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; margin-bottom: .5rem; padding: .6rem 1rem; max-width: 60rem; }
+.channel summary { font-weight: 600; cursor: pointer; }
+.channel summary .state { margin-left: .6rem; }
+.channel form.add { border: 0; box-shadow: none; padding: 0; margin: 0; }
+
 @media (prefers-reduced-motion: reduce) { button, .button { transition: none; } }
 
 @media (max-width: 1100px) {

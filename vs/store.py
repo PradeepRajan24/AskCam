@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS agent_runs(
 CREATE TABLE IF NOT EXISTS api_keys(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, starts TEXT NOT NULL,
   made TEXT NOT NULL, used TEXT);
+CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sent(mark TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, question TEXT NOT NULL, plan TEXT NOT NULL);
 -- ponytail: the table is named for the checking model; rename it when the model changes
 CREATE TABLE IF NOT EXISTS checks_qwen38(
@@ -78,6 +80,12 @@ class Store:
         self.db.executescript(SCHEMA)
         if "person_vec" not in [row[1] for row in self.db.execute("PRAGMA table_info(tracks)")]:
             self.db.execute("ALTER TABLE tracks ADD COLUMN person_vec BLOB")
+        for table, column in (("zone_monitors", "from_time TEXT"), ("zone_monitors", "to_time TEXT"),
+                              ("zone_monitors", "days TEXT NOT NULL DEFAULT '[]'"), ("agents", "daily TEXT"),
+                              ("agents", "on_new INTEGER NOT NULL DEFAULT 0"), ("agents", "last TEXT"),
+                              ("agents", "known TEXT NOT NULL DEFAULT '[]'")):
+            if column.split()[0] not in [row[1] for row in self.db.execute(f"PRAGMA table_info({table})")]:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
 
     def add_video(self, path: Path, camera: str, started_at: datetime) -> Video:
         path = Path(path).resolve()
@@ -139,14 +147,18 @@ class Store:
         row = self.db.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
         return self._track(row) if row else None
 
-    def add_monitor(self, word: str, zone_id: int, missing: bool, minutes: float) -> int:
+    def add_monitor(self, word: str, zone_id: int, missing: bool, minutes: float,
+                    from_time: str | None = None, to_time: str | None = None, days: list[int] = ()) -> int:
         with self.db:
-            return self.db.execute("INSERT INTO zone_monitors(word, zone_id, missing, minutes) VALUES(?,?,?,?)",
-                                   (word, zone_id, missing, minutes)).lastrowid
+            return self.db.execute(
+                "INSERT INTO zone_monitors(word, zone_id, missing, minutes, from_time, to_time, days) VALUES(?,?,?,?,?,?,?)",
+                (word, zone_id, missing, minutes, from_time, to_time, json.dumps(list(days)))).lastrowid
 
     def monitors(self) -> list[dict]:
-        rows = self.db.execute("SELECT id, word, zone_id, missing, minutes FROM zone_monitors ORDER BY id")
-        return [{"id": i, "word": w, "zone_id": z, "missing": bool(m), "minutes": n} for i, w, z, m, n in rows]
+        rows = self.db.execute(
+            "SELECT id, word, zone_id, missing, minutes, from_time, to_time, days FROM zone_monitors ORDER BY id")
+        return [{"id": i, "word": w, "zone_id": z, "missing": bool(m), "minutes": n,
+                 "from": a, "to": b, "days": json.loads(d)} for i, w, z, m, n, a, b, d in rows]
 
     def remove_monitor(self, monitor_id: int) -> None:
         with self.db:
@@ -255,8 +267,18 @@ class Store:
                                    (name, job, json.dumps(video_ids))).lastrowid
 
     def agents(self) -> list[dict]:
-        rows = self.db.execute("SELECT id, name, job, video_ids FROM agents ORDER BY id")
-        return [{"id": i, "name": n, "job": j, "video_ids": json.loads(v)} for i, n, j, v in rows]
+        rows = self.db.execute("SELECT id, name, job, video_ids, daily, on_new, last, known FROM agents ORDER BY id")
+        return [{"id": i, "name": n, "job": j, "video_ids": json.loads(v), "daily": d, "on_new": bool(o),
+                 "last": at, "known": json.loads(k)} for i, n, j, v, d, o, at, k in rows]
+
+    def set_schedule(self, agent_id: int, **values) -> None:
+        """Change daily, on_new, last or known."""
+        if unknown := values.keys() - {"daily", "on_new", "last", "known"}:
+            raise ValueError(f"not a schedule field: {unknown}")
+        sets = ", ".join(f"{key} = ?" for key in values)
+        with self.db:
+            self.db.execute(f"UPDATE agents SET {sets} WHERE id = ?",
+                            (*(json.dumps(v) if k == "known" else v for k, v in values.items()), agent_id))
 
     def remove_agent(self, agent_id: int) -> None:
         with self.db:
@@ -310,3 +332,18 @@ class Store:
     def remove_key(self, key_id: int) -> None:
         with self.db:
             self.db.execute("DELETE FROM api_keys WHERE id = ?", (key_id,))
+
+    def setting(self, name: str):
+        row = self.db.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def save_setting(self, name: str, value) -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (name, json.dumps(value)))
+
+    def sent(self, mark: str) -> bool:
+        return bool(self.db.execute("SELECT 1 FROM sent WHERE mark = ?", (mark,)).fetchone())
+
+    def mark_sent(self, marks: list[str]) -> None:
+        with self.db:
+            self.db.executemany("INSERT OR IGNORE INTO sent VALUES(?)", [(m,) for m in marks])
