@@ -39,8 +39,8 @@ export default function Alerts({ zones, alerts, refresh, open, preset }) {
             {areas.map((a) => <option key={a.id} value={a.id}>{a.name} on {a.camera}</option>)}
           </select>
           for
-          <input type="number" min="0.01" max="1440" step="any" value={form.minutes} onChange={set('minutes')} aria-label="Minutes" required />
-          minutes or more
+          <input type="number" min="0" max="1440" step="any" value={form.minutes} onChange={set('minutes')} aria-label="Minutes" required />
+          minutes or more{Number(form.minutes) === 0 && ' (any time at all)'}
           <button disabled={action.busy}>Add alert</button>
         </form>
       )}
@@ -54,7 +54,7 @@ export default function Alerts({ zones, alerts, refresh, open, preset }) {
             <tbody>
               {alerts.monitors.map((m) => (
                 <tr key={m.id}>
-                  <td>{m.word} {m.missing ? 'is missing from' : 'is in'} {m.zone} for {m.minutes} min</td>
+                  <td>{m.word} {m.missing ? 'is missing from' : 'is in'} {m.zone}{m.minutes > 0 && ` for ${m.minutes} min`}</td>
                   <td>{m.camera}</td>
                   <td>{m.note || 'Watching all its videos'}</td>
                   <td>

@@ -109,7 +109,8 @@ def monitor(app, minutes, missing, word="sack", points=LEFT, camera="belt cam", 
     (True, 0.5, []),
     (False, 0.02, ["sack in loading for 2s"]),
     (False, 0.05, []),
-], ids=["missing_long_enough", "missing_too_short", "there_long_enough", "there_too_short"])
+    (False, 0, ["sack in loading for 2s"]),
+], ids=["missing_long_enough", "missing_too_short", "there_long_enough", "there_too_short", "zero_means_any_time_at_all"])
 def test_a_monitor_on_any_thing_alerts_on_time_in_or_missing_from_an_area(app, missing, minutes, labels):
     monitor(app, minutes, missing)
     hits = app.get("/alerts").json()["hits"]

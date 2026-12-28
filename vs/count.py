@@ -41,7 +41,7 @@ class MonitorIn(BaseModel):
     word: str = WORD
     zone_id: int
     missing: bool
-    minutes: float = Field(gt=0, le=24 * 60)
+    minutes: float = Field(ge=0, le=24 * 60)
 
 
 def _plain(word: str) -> str:
