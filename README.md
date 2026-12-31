@@ -90,3 +90,7 @@ Add a camera's RTSP or HTTP address in the Live tab. ffmpeg saves the feed in pi
 ## Heatmap
 
 In Search, tick Heatmap to colour where the things you looked for spent their time over the whole video (the bottom of each box). Boxes has its own switch. Untick a thing in the list to leave it out of both.
+
+## License
+
+Copyright (c) 2026 Pradeep Rajan. All rights reserved. See [LICENSE](LICENSE).
