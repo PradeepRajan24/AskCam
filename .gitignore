@@ -23,3 +23,6 @@ data/
 __pycache__/
 /intel_samples/
 !docs/images/*.png
+
+# third-party skill, not ours to publish
+.claude/
