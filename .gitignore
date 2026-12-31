@@ -22,3 +22,4 @@ data/
 .venv/
 __pycache__/
 /intel_samples/
+!docs/images/*.png
