@@ -1,9 +1,31 @@
 # Video search
 
+Ask questions about CCTV footage in plain words and get the clips back. Find and count things, watch areas with alerts, and give longer jobs to agents.
+
+**Ask a question, get the answer and the clips**
+
+![A question about time spent in a restricted area, with the answer and clips](docs/images/ask.png)
+
+**Find things and see when they were there**
+
+![Bottles and a hand boxed on a bottling line, with a timeline for each](docs/images/bottling.png)
+
+**Dashboard**
+
+![Busiest hours, line crossings and time spent in areas](docs/images/dashboard.png)
+
+**Agent reports**
+
+![A safety audit written by an agent](docs/images/agents.png)
+
+Footage in the pictures is from [Intel's sample videos](https://github.com/intel-iot-devkit/sample-videos) (CC BY 4.0).
+
+## Running it
+
     (cd web && npm install && npm run build)   # once, and after changing the page
     uv run python -m vs.web                    # then open http://127.0.0.1:8080
 
-The page is a React app in `web/` with four tabs: Search (video, things to find, Ask), Alerts, Zones and Videos.
+The page is a React app in `web/` with tabs for Dashboard, Live, Search, Agents, Alerts, Zones, Videos, Report and Connect.
 A video can be added as a file (copied into `data/uploads`) or by path (used where it is). Removing it never
 deletes a file you added by path. Scans can be stopped, and ones cut off by a restart carry on.
 

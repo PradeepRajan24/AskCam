@@ -148,7 +148,7 @@ export default function Search({ videos, video, onVideo, zones, monitors, search
           ))}
         </ul>
         {found.length > 0 && shapes.length === 0 && <p className="hint">To count crossings or time spent somewhere, <a href="#zones">draw a zone on this camera</a>.</p>}
-        <Summary key={video.id} videoId={video.id} />
+        <Summary key={`summary-${video.id}`} videoId={video.id} />
       </section>
       <Ask ask={ask} video={video} zones={zones} monitors={monitors} searches={searches} onOpen={open} />
     </div>
